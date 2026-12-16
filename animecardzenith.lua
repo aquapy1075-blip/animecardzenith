@@ -1574,6 +1574,14 @@ do
     end
     local state,retry,cooldownUntil=nil,0,0
     local rangeMisses={}
+    local returnedFor=nil
+    -- Leaves the raid view once, so the next thing we do happens in Christmas World.
+    local function raidReturn(marker)
+        local raid=RS:FindFirstChild("RaidEvent")
+        if not raid or returnedFor==marker then return end
+        returnedFor=marker
+        pcall(function() raid:FireServer("return") end)
+    end
     local heading=panelLabel(bossPane,"Silent Night / Intermission") heading.LayoutOrder=170
     local function silentRow(label,value,width,order,name)
         local row=panelRow(bossPane,44) row.LayoutOrder=order
@@ -1746,8 +1754,9 @@ do
             if byName[key] then
                 if won then
                     advanceTier(key)
-                    local nextTier=tierAt(key)
-                    status.Text="Beat "..key.." / "..tier.." - next "..tierLabel(nextTier)
+                    manager.silent.done=key.."@"..tostring(RS:GetAttribute("SNEnds"))
+                    status.Text="Beat "..key.." / "..tier.." - back to the raid"
+                    raidReturn("boss:"..key..":"..tostring(tier))
                     retry=os.clock()+1.5
                 else
                     status.Text="Lost "..key.." / "..tier.." - retrying same tier"
@@ -1783,6 +1792,12 @@ do
         end
         if not manager.silent.boss then status.Text="Off" return false end
         local item,name=activeBoss()
+        local stamp=name and (name.."@"..tostring(RS:GetAttribute("SNEnds"))) or nil
+        if item and manager.silent.done and manager.silent.done~=stamp then manager.silent.done=nil end
+        if item and manager.silent.done==stamp then
+            status.Text=name.." already beaten - raid running"
+            return false
+        end
         if not item then
             local at=tonumber(RS:GetAttribute("SNNextAt")) or 0
             if at>os.time() then
@@ -1821,6 +1836,7 @@ do
         if not manager.silent.boss then return false end
         local item,name=activeBoss()
         if not item then return false end
+        if manager.silent.done==(name.."@"..tostring(RS:GetAttribute("SNEnds"))) then return false end
         local target=manager.silent.target
         if type(target)=="string" and target~="any" and target~=name then return false end
         return true
