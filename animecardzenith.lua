@@ -682,13 +682,15 @@ local bossPane=scrollPage("AutoBoss")
 do
     local row=make("Frame",bossPane,{Name="BossSubNavigation",Size=UDim2.new(1,-4,0,34),BackgroundTransparency=1}) row.LayoutOrder=-10
     manager.ui.bossKindButtons={}
-    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"}}) do
+    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"},{"Event","Event Boss"}}) do
         local kind,label=spec[1],spec[2]
-        local b=button(row,label,UDim2.new((i-1)/2,(i-1)*3,0,0),UDim2.new(.5,-3,1,0))
+        local b=button(row,label,UDim2.new((i-1)/3,(i-1)*2,0,0),UDim2.new(1/3,-2,1,0))
         b.Name="BossKindTab_"..kind manager.ui.bossKindButtons[kind]=b
         b.Activated:Connect(function()
             manager.bossView=manager.bossViews[kind]
-            bossPane.CanvasPosition=Vector2.new(0,0) refreshBoss()
+            bossPane.CanvasPosition=Vector2.new(0,0)
+            if manager.applyBossTab then manager.applyBossTab() end
+            refreshBoss()
         end)
     end
 end
@@ -705,7 +707,7 @@ do
         retry[key]=nil
         ready=nil
     end
-    for _,spec in ipairs({{"regular","Boss + Mini Boss preset",25},{"christmas","Christmas boss preset",135}}) do
+    for _,spec in ipairs({{"regular","Boss + Mini Boss preset",25},{"christmas","Christmas boss preset",26}}) do
         local key,label=spec[1],spec[2]
         local row=panelRow(bossPane,44) row.LayoutOrder=spec[3]
         text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-166,1,0),13)
@@ -753,30 +755,48 @@ manager.ui.bossControlHeading=panelLabel(bossPane,"Boss control center")
 manager.ui.bossStatus=text(panelRow(bossPane,58),"Stopped.",UDim2.fromOffset(10,27),UDim2.new(1,-20,0,24),12)
 text(manager.ui.bossStatus.Parent,"Status",UDim2.fromOffset(10,7),UDim2.new(1,-20,0,16),13).Font=Enum.Font.BuilderSansBold
 manager.ui.bossStatus.Parent.LayoutOrder=100000
-for _,spec in ipairs({{"Auto Boss","AutoBossMasterToggle","master"},{"Hide Boss Sync UI","HideBossSyncUIToggle","hide"},{"Hide Boss Battle UI","HideBattleUIToggle","battle"}}) do
-    local label,key,kind=spec[1],spec[2],spec[3]
-    local row=panelRow(bossPane,44) row.Name="BossSetting_"..kind
-    local labelText=text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-125,1,0),13) labelText.Font=Enum.Font.BuilderSansBold
-    if kind=="master" then manager.ui.bossAutoLabel=labelText end
-    local value=text(row,"OFF",UDim2.new(1,-114,0,0),UDim2.fromOffset(46,44),11)
-    value.TextXAlignment=Enum.TextXAlignment.Right value.Visible=false
-    local toggle=button(row,"",UDim2.new(1,-62,.5,-14),UDim2.fromOffset(48,28))
-    toggle.Name=key round(toggle,14)
-    local thumb=make("Frame",toggle,{Name="ToggleThumb",Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(16,16),BackgroundColor3=C.panel,BorderSizePixel=0}) round(thumb,10)
-    if kind=="master" then
-        manager.ui.bossToggleState=value manager.ui.bossToggle=toggle manager.ui.bossToggleThumb=thumb
-        toggle.Activated:Connect(function() local kind=manager.bossView.kind if manager.bossKindsEnabled[kind] then manager.stopBoss(kind) else manager.startBoss(kind) end remember() end)
-    elseif kind=="battle" then
-        manager.ui.hideBattleUI=toggle manager.ui.hideBattleState=value manager.ui.hideBattleThumb=thumb
-        toggle.Activated:Connect(function() manager.hideBattleUI=not manager.hideBattleUI manager.refreshBattleVisibility() remember() end)
-    else
-        manager.ui.hideBossSyncUI=toggle manager.ui.hideBossSyncState=value manager.ui.hideBossSyncThumb=thumb
-        toggle.Activated:Connect(function() manager.hideBossSyncUI=not manager.hideBossSyncUI manager.refreshBossSyncVisibility() remember() end)
+manager.ui.bossToggles={} manager.ui.bossToggleStates={} manager.ui.bossToggleThumbs={}
+do
+    local specs={
+        {"Hide Boss Sync UI","HideBossSyncUIToggle","hide",1},
+        {"Hide Boss Battle UI","HideBattleUIToggle","battle",2},
+        {"Auto Fight: Main Boss","AutoBossToggle_Main","main",3},
+        {"Auto Fight: Mini Boss","AutoBossToggle_Mini","mini",4},
+        {"Auto Fight: Event Boss","AutoBossToggle_Event","event",5},
+    }
+    for _,spec in ipairs(specs) do
+        local label,key,kind,order=spec[1],spec[2],spec[3],spec[4]
+        local row=panelRow(bossPane,44) row.Name="BossSetting_"..kind row.LayoutOrder=order
+        local labelText=text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-125,1,0),13) labelText.Font=Enum.Font.BuilderSansBold
+        local value=text(row,"OFF",UDim2.new(1,-114,0,0),UDim2.fromOffset(46,44),11)
+        value.TextXAlignment=Enum.TextXAlignment.Right value.Visible=false
+        local toggle=button(row,"",UDim2.new(1,-62,.5,-14),UDim2.fromOffset(48,28))
+        toggle.Name=key round(toggle,14)
+        local thumb=make("Frame",toggle,{Name="ToggleThumb",Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(16,16),BackgroundColor3=C.panel,BorderSizePixel=0}) round(thumb,10)
+        if kind=="battle" then
+            manager.ui.hideBattleUI=toggle manager.ui.hideBattleState=value manager.ui.hideBattleThumb=thumb
+            toggle.Activated:Connect(function() manager.hideBattleUI=not manager.hideBattleUI manager.refreshBattleVisibility() remember() end)
+        elseif kind=="hide" then
+            manager.ui.hideBossSyncUI=toggle manager.ui.hideBossSyncState=value manager.ui.hideBossSyncThumb=thumb
+            toggle.Activated:Connect(function() manager.hideBossSyncUI=not manager.hideBossSyncUI manager.refreshBossSyncVisibility() remember() end)
+        else
+            local group=kind=="main" and "Bosses" or (kind=="mini" and "Mini Bosses" or "Event")
+            manager.ui.bossToggles[group]=toggle manager.ui.bossToggleStates[group]=value manager.ui.bossToggleThumbs[group]=thumb
+            toggle.Activated:Connect(function()
+                if group=="Event" then
+                    manager.silent.boss=not manager.silent.boss
+                    if manager.refreshSilent then manager.refreshSilent() end
+                    remember() refreshBoss() return
+                end
+                if manager.bossKindsEnabled[group] then manager.stopBoss(group) else manager.startBoss(group) end
+                remember() refreshBoss()
+            end)
+        end
     end
 end
-manager.bossViews={Bosses={kind="Bosses",map="All maps"},["Mini Bosses"]={kind="Mini Bosses",map="All maps"}}
+manager.bossViews={Bosses={kind="Bosses",map="All maps"},["Mini Bosses"]={kind="Mini Bosses",map="All maps"},Event={kind="Event",map="Event"}}
 manager.bossView=manager.bossViews.Bosses
-manager.bossKindsEnabled={Bosses=false,["Mini Bosses"]=false}
+manager.bossKindsEnabled={Bosses=false,["Mini Bosses"]=false,Event=false}
 manager.ui.bossRows={}
 manager.bossViewChoices=function()
     local choices={}
@@ -834,13 +854,12 @@ manager.ui.bossEmpty=text(panelRow(bossPane,36),"Select targets above. Only sele
 manager.ui.bossControlHeading.LayoutOrder=0
 manager.ui.BossMapSelector.Parent.LayoutOrder=10
 manager.ui.bossTargets.Parent.LayoutOrder=20
-manager.ui.bossToggle.Parent.LayoutOrder=30
 manager.ui.bossStatus.Parent.LayoutOrder=40
 manager.ui.bossDifficultyHeading.LayoutOrder=50
 for index,item in ipairs(manager.bossCatalog) do manager.ui.bossRows[item.Name].frame.LayoutOrder=60+index end
 manager.ui.bossEmpty.Parent.LayoutOrder=130
 local displayHeading=panelLabel(bossPane,"Display") displayHeading.LayoutOrder=140
-manager.ui.hideBossSyncUI.Parent.LayoutOrder=150 manager.ui.hideBattleUI.Parent.LayoutOrder=160
+manager.ui.hideBossSyncUI.Parent.LayoutOrder=1 manager.ui.hideBattleUI.Parent.LayoutOrder=2
 
 
 local state, tabButtons = {}, {}
@@ -1129,15 +1148,21 @@ do
     refreshBoss=function()
         if not alive then return end
         local groupOn=manager.bossKindsEnabled[manager.bossView.kind]==true
-        manager.ui.bossAutoLabel.Text="Auto Start Fight"
-        manager.ui.bossToggle:SetAttribute("ToggleState",groupOn)
-        manager.ui.bossToggle.BackgroundColor3=groupOn and C.accent or C.line
-        manager.ui.bossToggleThumb.Position=UDim2.fromOffset(groupOn and 23 or 3,3)
-        manager.ui.bossToggleThumb.BackgroundColor3=C.panel
+        local function paint(group,on)
+            local toggle=manager.ui.bossToggles[group]
+            if not toggle then return end
+            local state=manager.ui.bossToggleStates[group]
+            local thumb=manager.ui.bossToggleThumbs[group]
+            toggle:SetAttribute("ToggleState",on)
+            toggle.BackgroundColor3=on and C.accent or C.line
+            if thumb then thumb.Position=UDim2.fromOffset(on and 23 or 3,3) thumb.BackgroundColor3=C.panel end
+            if state then state.Text=on and "ON" or "OFF" state.TextColor3=on and C.accent or C.muted end
+        end
+        paint("Bosses",manager.bossKindsEnabled.Bosses==true)
+        paint("Mini Bosses",manager.bossKindsEnabled["Mini Bosses"]==true)
+        paint("Event",manager.silent and manager.silent.boss==true)
         if manager.refreshBossSyncVisibility then manager.refreshBossSyncVisibility() end
         if manager.refreshBattleVisibility then manager.refreshBattleVisibility() end
-        manager.ui.bossToggleState.Text=groupOn and "ON" or "OFF"
-        manager.ui.bossToggleState.TextColor3=groupOn and C.accent or C.muted
         if not busy then
             badge.Text=bossSessionRunning and "AUTO BOSS" or "READY"
             badge.TextColor3=bossSessionRunning and C.gold or C.green
@@ -1169,7 +1194,7 @@ do
             row.timer.TextColor3=remaining and remaining>0 and C.gold or C.muted
         end
         manager.ui.bossTargets.Text=selectedCount.." selected  v"
-        manager.ui.bossEmpty.Parent.Visible=visibleCount==0
+        manager.ui.bossEmpty.Parent.Visible=visibleCount==0 and manager.bossView.kind~="Event"
     end
     function manager.editBoss(name,enabled,difficulties)
         local config=boss.config[name]
@@ -1212,6 +1237,11 @@ do
 
     end
     function manager.stopBoss(kind)
+        if kind=="Event" or kind==nil then
+            if manager.silent then manager.silent.boss=false end
+            if manager.refreshSilent then manager.refreshSilent() end
+        end
+        if kind=="Event" then remember() refreshBoss() return end
         if kind then manager.bossKindsEnabled[kind]=false
         else manager.bossKindsEnabled.Bosses=false manager.bossKindsEnabled["Mini Bosses"]=false end
         if not manager.bossKindsEnabled.Bosses and not manager.bossKindsEnabled["Mini Bosses"] then generation=generation+1 boss:stop() bossSessionRunning=false end
@@ -1857,6 +1887,19 @@ do
         return eventCooldown and eventCooldown(name,seconds) or false
     end
     gui.Destroying:Connect(function() state=nil end)
+end
+
+manager.applyBossTab=function()
+    local event=manager.bossView and manager.bossView.kind=="Event"
+    for _,child in ipairs(bossPane:GetChildren()) do
+        if child:IsA("Frame") and child.LayoutOrder~=-10 then
+            local order=child.LayoutOrder
+            local shared=order>=0 and order<=5
+            local isEvent=(order>=134 and order<=139) or order>=170
+            if shared then child.Visible=true
+            else child.Visible=(event and isEvent) or (not event and not isEvent) end
+        end
+    end
 end
 
 local newServiceTeleporter=(function()
@@ -2732,6 +2775,7 @@ render = function()
     automationPane.Visible=nav.page=="Misc" and nav.misc=="Automation"
     gatewayPane.Visible=nav.page=="Misc" and nav.misc=="Gateway"
     bossPane.Visible=nav.page=="Auto Boss"
+    if manager.applyBossTab then manager.applyBossTab() end
     raidPane.Visible=nav.page=="Raid"
     weatherPane.Visible=nav.page=="Weather"
     manager.ui.guildPane.Visible=nav.page=="Guild"
