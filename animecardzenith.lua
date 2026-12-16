@@ -1550,7 +1550,7 @@ do
         table.sort(bosses,function(a,b) if a.BaseN==b.BaseN then return a.Name<b.Name end return a.BaseN<b.BaseN end)
         for _,item in ipairs(bosses) do byName[item.Name]=item end
     end
-    manager.silent={boss=true,target="any",difficulty="Easy",progress={}}
+    manager.silent={boss=true,target="any",difficulty="Easy",range=true,progress={}}
     for _,item in ipairs(bosses) do manager.silent.progress[item.Name]=manager.silent.progress[item.Name] or 1 end
     -- Difficulty ladder: each boss climbs Sealed -> Gold -> Prismatic -> Stellar -> Paragon -> Zenith.
     local function tierList() return manager.bossDifficulties or {{Id="Easy",Label="Sealed (Easy)"}} end
@@ -1573,6 +1573,7 @@ do
         manager.silent.progress[name]=index
     end
     local state,retry,cooldownUntil=nil,0,0
+    local rangeMisses={}
     local heading=panelLabel(bossPane,"Silent Night / Intermission") heading.LayoutOrder=170
     local function silentRow(label,value,width,order,name)
         local row=panelRow(bossPane,44) row.LayoutOrder=order
@@ -1611,12 +1612,20 @@ do
             manager.refreshSilent() remember()
         end,difficultyButton,"SilentDifficultyOption_")
     end)
+    local rangeButton=silentRow("Fight from range","OFF",100,174,"SilentRange")
+    rangeButton.Activated:Connect(function()
+        manager.silent.range=not manager.silent.range
+        manager.refreshSilent() remember()
+    end)
     local status=text(panelRow(bossPane,64),"Off",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
-    status.Parent.LayoutOrder=174
+    status.Parent.LayoutOrder=175
     manager.refreshSilent=function()
         bossButton.Text=manager.silent.boss and "ON" or "OFF"
         bossButton:SetAttribute("ToggleState",manager.silent.boss==true)
         bossButton.BackgroundColor3=manager.silent.boss and C.selected or C.field
+        rangeButton.Text=manager.silent.range and "ON" or "OFF"
+        rangeButton:SetAttribute("ToggleState",manager.silent.range==true)
+        rangeButton.BackgroundColor3=manager.silent.range and C.selected or C.field
         local target=manager.silent.target
         if type(target)=="string" and byName[target] then
             targetButton.Text=target.." / "..tierLabel(tierAt(target))
@@ -1697,10 +1706,13 @@ do
         if not model then retry=os.clock()+5 status.Text="Waiting for "..mini.Key.."." return false end
         local prompt=model:FindFirstChildWhichIsA("ProximityPrompt",true)
         if not prompt then retry=os.clock()+5 status.Text="No prompt on "..mini.Key.."." return false end
-        if not moveTo(prompt.Parent) then retry=os.clock()+5 status.Text="Character not ready." return false end
+        local ranged=manager.silent.range and (rangeMisses[mini.Key] or 0)<2
+        if not ranged then
+            if not moveTo(prompt.Parent) then retry=os.clock()+5 status.Text="Character not ready." return false end
+        end
         if not prompt.Enabled then prompt.Enabled=true end
-        state={key=mini.Key,phase="starting",at=os.clock()}
-        status.Text="Fighting "..mini.Key
+        state={key=mini.Key,phase="starting",at=os.clock(),range=ranged}
+        status.Text=(ranged and "Reaching " or "Fighting ")..mini.Key
         pcall(fireproximityprompt,prompt)
         return true
     end
@@ -1708,10 +1720,10 @@ do
         local remotes=RS:FindFirstChild("SilentNightRemotes")
         local open=remotes and remotes:FindFirstChild("OpenBoss")
         local model=RS:FindFirstChild("SilentNightBoss")
-        if model then moveTo(model) end
+        if model and not manager.silent.range then moveTo(model) end
         local tier=tierAt(item.Name)
         state={key=item.Name,phase="starting",at=os.clock(),tier=tierId(tier)}
-        status.Text="Starting "..item.Name.." / "..tierLabel(tier)
+        status.Text="Starting "..item.Name.." / "..tierLabel(tier)..(manager.silent.range and " (range)" or "")
         if open then pcall(function() open:FireServer() end) task.wait(.3) end
         if not pcall(function() start:FireServer(item.Name,true,tierId(tier)) end) then
             state=nil retry=os.clock()+20 status.Text="Boss start request failed."
@@ -1756,8 +1768,15 @@ do
     manager.silentTick=function(start,free)
         local now=os.clock()
         if state then
-            if now<state.at+240 then
+            local limit=state.range and 14 or 240
+            if now<state.at+limit then
                 status.Text=(state.phase=="starting" and "Starting " or "Fighting ")..state.key
+                return true
+            end
+            if state.range and state.phase=="starting" and not byName[state.key] then
+                rangeMisses[state.key]=(rangeMisses[state.key] or 0)+1
+                status.Text=state.key.." did not answer from range."
+                state=nil retry=now+2
                 return true
             end
             state=nil retry=now+20 status.Text="Battle result timed out."
@@ -1771,6 +1790,10 @@ do
             else
                 status.Text="Silent Night idle"
             end
+            return false
+        end
+        if player:GetAttribute("InRaid")~=nil or manager.raidTrip or manager.enteringGate then
+            status.Text=name.." open / paused: raid in progress"
             return false
         end
         local target=manager.silent.target
@@ -1792,6 +1815,14 @@ do
         local tier=tierAt(name)
         status.Text=name.." unlocked / "..tierLabel(tier)
         startBoss(start,item)
+        return true
+    end
+    manager.silentActive=function()
+        if not manager.silent.boss then return false end
+        local item,name=activeBoss()
+        if not item then return false end
+        local target=manager.silent.target
+        if type(target)=="string" and target~="any" and target~=name then return false end
         return true
     end
     local eventTick=manager.eventTick
@@ -2313,6 +2344,7 @@ do
         local silentConfig=type(raw.misc)=="table" and raw.misc.silent
         if type(silentConfig)=="table" and manager.silent then
             manager.silent.boss=silentConfig.boss~=false
+            manager.silent.range=silentConfig.range~=false
             local target=type(silentConfig.target)=="string" and silentConfig.target or "any"
             manager.silent.target=target
             local difficulty=type(silentConfig.difficulty)=="string" and silentConfig.difficulty or "Easy"
@@ -5376,7 +5408,10 @@ do
                     else statusLabel.Text="Waiting for raid NPCs / next stage." end
                 end
             elseif now-lastRequest>=3 then
-                if not party then event:FireServer("create",manager.autoRaid.raid) statusLabel.Text="Creating raid lobby."
+                if manager.silentActive and manager.silentActive() then
+                    statusLabel.Text="Holding for the Silent Night event."
+                    if party and party.Leader==player.UserId and party.State=="lobby" then event:FireServer("leave") party=nil end
+                elseif not party then event:FireServer("create",manager.autoRaid.raid) statusLabel.Text="Creating raid lobby."
                 elseif party.Leader~=player.UserId then statusLabel.Text="Waiting for your party leader."
                 elseif party.Raid~=manager.autoRaid.raid then statusLabel.Text="Current party belongs to another raid. Leave it before switching."
                 elseif party.State=="lobby" then
