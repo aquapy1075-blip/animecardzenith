@@ -289,12 +289,31 @@ round(iconTile, 10)
 local icon = make("ImageLabel", iconTile, {BackgroundTransparency=1, Size=UDim2.fromScale(1, 1), Image="rbxthumb://type=GameIcon&id=" .. tostring(game.GameId or game.PlaceId) .. "&w=150&h=150", ScaleType=Enum.ScaleType.Crop})
 round(icon, 10)
 text(header, "animecardzenith", UDim2.fromOffset(54, 6), UDim2.new(1, -62, 0, 19), 16).Font = Enum.Font.BuilderSansBold
-local versionTag=text(header,"V79",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
+local versionTag=text(header,"V80",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
 versionTag.TextXAlignment=Enum.TextXAlignment.Center versionTag.BackgroundTransparency=.08 round(versionTag,4)
 skin(versionTag,"BackgroundColor3","selected") skin(versionTag,"TextColor3","accent")
 do
-    local subtitle=text(header,"Boss / Skill Tree",UDim2.fromOffset(94,27),UDim2.new(1,-220,0,14),10)
+    local subtitle=text(header,"-- FPS | -- ms",UDim2.fromOffset(94,27),UDim2.new(1,-220,0,14),10)
     subtitle.TextWrapped=false subtitle.TextTruncate=Enum.TextTruncate.AtEnd skin(subtitle,"TextColor3","muted")
+    subtitle.Name="PerformanceStats"
+    subtitle.TextSize=11
+    subtitle.Size=UDim2.new(1,-242,0,14)
+    subtitle.Text="-- FPS | -- ms"
+    local frames,elapsed=0,0
+    local function readPing()
+        return player:GetNetworkPing()*1000
+    end
+    local connection=game:GetService("RunService").RenderStepped:Connect(function(dt)
+        frames=frames+1
+        elapsed=elapsed+dt
+        if elapsed<1 then return end
+        local fps=math.floor(frames/elapsed+.5)
+        frames,elapsed=0,0
+        local ok,ms=pcall(readPing)
+        local ping=ok and ms>0 and tostring(math.floor(ms+.5)) or "--"
+        subtitle.Text=string.format("%d FPS | %s ms",fps,ping)
+    end)
+    subtitle.Destroying:Connect(function() connection:Disconnect() end)
 end
 local badge = text(window, "READY", UDim2.new(1, -240, 0, 13), UDim2.fromOffset(96, 22), 11)
 badge.TextXAlignment = Enum.TextXAlignment.Center
