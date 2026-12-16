@@ -1550,8 +1550,24 @@ do
         table.sort(bosses,function(a,b) if a.BaseN==b.BaseN then return a.Name<b.Name end return a.BaseN<b.BaseN end)
         for _,item in ipairs(bosses) do byName[item.Name]=item end
     end
-    manager.silent={helpers=true,boss=true,difficulty="Easy",enabled={}}
-    for _,item in ipairs(bosses) do manager.silent.enabled[item.Name]=true end
+    manager.silent={helpers=true,boss=true,difficulty="Easy",enabled={},progress={}}
+    for _,item in ipairs(bosses) do manager.silent.enabled[item.Name]=true manager.silent.progress[item.Name]=manager.silent.progress[item.Name] or 1 end
+    -- Difficulty ladder: each boss climbs Sealed -> Gold -> Prismatic -> Stellar -> Paragon -> Zenith.
+    local function tierList() return manager.bossDifficulties or {{Id="Easy",Label="Sealed (Easy)"}} end
+    local function tierAt(name)
+        local list=tierList()
+        local index=tonumber(manager.silent.progress[name]) or 1
+        if index<1 or index>#list then index=1 end
+        return list[index],index
+    end
+    local function tierLabel(tier) return tier and (tier.Label or tier.Id) or "?" end
+    local function tierId(tier) return tier and tier.Id or "Easy" end
+    local function advanceTier(name)
+        local list=tierList()
+        local index=(tonumber(manager.silent.progress[name]) or 1)+1
+        if index>#list then index=1 end
+        manager.silent.progress[name]=index
+    end
     local state,retry,cooldownUntil=nil,0,0
     local controls={}
     local heading=panelLabel(bossPane,"Silent Night / Helpers + Boss") heading.LayoutOrder=170
@@ -1588,6 +1604,10 @@ do
         if not manager.openChoice then return end
         manager.openChoice("Silent Night difficulty",manager.bossDifficulties,manager.silent.difficulty,function(id)
             manager.silent.difficulty=id
+            local list=tierList()
+            local index=1
+            for position,choice in ipairs(list) do if choice.Id==id then index=position break end end
+            for _,item in ipairs(bosses) do manager.silent.progress[item.Name]=index end
             manager.refreshSilent() remember()
         end,difficultyButton,"SilentDifficultyOption_")
     end)
@@ -1613,6 +1633,13 @@ do
         local ok,decoded=pcall(function() return HttpService:JSONDecode(player:GetAttribute("SilentNightBeat") or "{}") end)
         return ok and type(decoded)=="table" and decoded or {}
     end
+    local function aliases(mini)
+        local list={}
+        for _,v in ipairs({mini.Key,mini.Model,mini.Name,mini.Who}) do
+            if type(v)=="string" and v~="" then list[#list+1]=v:lower() end
+        end
+        return list
+    end
     local function activeBoss()
         local name=tostring(RS:GetAttribute("SNBoss") or "")
         if name=="" then return nil,nil end
@@ -1622,7 +1649,11 @@ do
         local beat=beatMap()
         local left={}
         for _,mini in ipairs(item.Minis) do
-            if not beat[mini.Key] then left[#left+1]=mini end
+            local cleared=false
+            for _,alias in ipairs(aliases(mini)) do
+                if beat[mini.Key] or beat[alias] then cleared=true break end
+            end
+            if not cleared then left[#left+1]=mini end
         end
         return left
     end
@@ -1644,13 +1675,27 @@ do
         end
         return char~=nil
     end
+    local function modelMatches(candidate,mini)
+        local name=candidate.Name:lower()
+        for _,alias in ipairs(aliases(mini)) do
+            if name==alias or name:find(alias,1,true) then return true end
+        end
+        local tagged=candidate:GetAttribute("SilentNightKey")
+        if type(tagged)=="string" and tagged==mini.Key then return true end
+        return false
+    end
     local function startHelper(mini)
         if type(fireproximityprompt)~="function" then retry=os.clock()+30 status.Text="Executor prompt support unavailable." return false end
         local live=workspace:FindFirstChild("SilentNightLive")
         if not live then retry=os.clock()+5 status.Text="Waiting for Silent Night helpers to spawn." return false end
         local model
         for _,candidate in ipairs(live:GetChildren()) do
-            if candidate:IsA("Model") and candidate.Name==mini.Key then model=candidate break end
+            if candidate:IsA("Model") and modelMatches(candidate,mini) then model=candidate break end
+        end
+        if not model then
+            for _,candidate in ipairs(live:GetDescendants()) do
+                if candidate:IsA("Model") and modelMatches(candidate,mini) then model=candidate break end
+            end
         end
         if not model then retry=os.clock()+5 status.Text="Waiting for "..mini.Key.."." return false end
         local prompt=model:FindFirstChildWhichIsA("ProximityPrompt",true)
@@ -1667,10 +1712,11 @@ do
         local open=remotes and remotes:FindFirstChild("OpenBoss")
         local model=RS:FindFirstChild("SilentNightBoss")
         if model then moveTo(model) end
-        state={key=item.Name,phase="starting",at=os.clock()}
-        status.Text="Starting "..item.Name.." / "..manager.silent.difficulty
+        local tier=tierAt(item.Name)
+        state={key=item.Name,phase="starting",at=os.clock(),tier=tierId(tier)}
+        status.Text="Starting "..item.Name.." / "..tierLabel(tier)
         if open then pcall(function() open:FireServer() end) task.wait(.3) end
-        if not pcall(function() start:FireServer(item.Name,true,manager.silent.difficulty) end) then
+        if not pcall(function() start:FireServer(item.Name,true,tierId(tier)) end) then
             state=nil retry=os.clock()+20 status.Text="Boss start request failed."
         end
     end
@@ -1687,8 +1733,23 @@ do
             state=nil retry=os.clock()+20
         elseif phase=="ended" then
             local won=tostring(packet.Winner or ""):lower()=="player"
-            status.Text=(won and "Beat " or "Lost ")..state.key
-            state=nil retry=os.clock()+(won and 1.5 or 20)
+            local key,tier=state.key,state.tier
+            if byName[key] then
+                if won then
+                    advanceTier(key)
+                    local nextTier=tierAt(key)
+                    status.Text="Beat "..key.." / "..tier.." - next "..tierLabel(nextTier)
+                    retry=os.clock()+1.5
+                else
+                    status.Text="Lost "..key.." / "..tier.." - retrying same tier"
+                    retry=os.clock()+20
+                end
+                remember()
+            else
+                status.Text=(won and "Beat " or "Lost ")..key
+                retry=os.clock()+(won and 1.5 or 20)
+            end
+            state=nil
             return true
         elseif phase~="" then
             state.phase="fighting" state.at=os.clock()
@@ -1722,14 +1783,17 @@ do
         if manager.roamBusy and manager.roamBusy() then status.Text="Waiting for the roaming slot" return true end
         local left=helpersLeft(item)
         if #left>0 then
-            if not manager.silent.helpers then status.Text=name.." helpers left: "..#left return false end
+            local done=#item.Minis-#left
+            if not manager.silent.helpers then status.Text=name.." locked: helpers "..done.."/"..#item.Minis return false end
             return startHelper(left[1])
         end
+        local tier=tierAt(name)
         if manager.silent.boss and manager.silent.enabled[name]~=false then
+            status.Text=name.." unlocked / "..tierLabel(tier)
             startBoss(start,item)
             return true
         end
-        status.Text=name.." unlocked / boss auto off"
+        status.Text=name.." unlocked / "..tierLabel(tier).." / boss auto off"
         return false
     end
     local eventTick=manager.eventTick
@@ -2259,6 +2323,12 @@ do
             if type(silentConfig.enabled)=="table" then
                 for name in pairs(manager.silent.enabled) do
                     manager.silent.enabled[name]=silentConfig.enabled[name]~=false
+                end
+            end
+            if type(silentConfig.progress)=="table" then
+                for name in pairs(manager.silent.progress) do
+                    local saved=tonumber(silentConfig.progress[name])
+                    if saved and saved>=1 then manager.silent.progress[name]=math.floor(saved) end
                 end
             end
         end
