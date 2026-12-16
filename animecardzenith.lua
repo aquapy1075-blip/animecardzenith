@@ -1527,6 +1527,229 @@ do
     end
 end
 
+do
+    -- Silent Night (Christmas intermission): helper sweep + event boss automation.
+    local data
+    do
+        local module=RS:FindFirstChild("SilentNightData")
+        local ok,live=pcall(function() return module and require(module) end)
+        if ok and type(live)=="table" and type(live.BY_NAME)=="table" then data=live end
+    end
+    local bosses,byName={},{}
+    do
+        if data then
+            for name,info in pairs(data.BY_NAME) do
+                bosses[#bosses+1]={Name=name,BaseN=tonumber(info.BaseN) or 0,Minis=type(info.Minis)=="table" and info.Minis or {}}
+            end
+        end
+        if #bosses==0 then
+            for _,name in ipairs({"Golden Padoru","Winter Diva","Night-Shift Santa","The Humbug Miser"}) do
+                bosses[#bosses+1]={Name=name,BaseN=0,Minis={}}
+            end
+        end
+        table.sort(bosses,function(a,b) if a.BaseN==b.BaseN then return a.Name<b.Name end return a.BaseN<b.BaseN end)
+        for _,item in ipairs(bosses) do byName[item.Name]=item end
+    end
+    manager.silent={helpers=true,boss=true,difficulty="Easy",enabled={}}
+    for _,item in ipairs(bosses) do manager.silent.enabled[item.Name]=true end
+    local state,retry,cooldownUntil=nil,0,0
+    local controls={}
+    local heading=panelLabel(bossPane,"Silent Night / Helpers + Boss") heading.LayoutOrder=170
+    local function toggleRow(label,order)
+        local row=panelRow(bossPane,44) row.LayoutOrder=order
+        text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-125,1,0),13)
+        local b=button(row,"OFF",UDim2.new(1,-110,0,6),UDim2.fromOffset(100,32))
+        b.Name="Silent"..(label:gsub("[^%w]",""))
+        return b
+    end
+    local helperButton=toggleRow("Auto Silent Night Helpers",171)
+    helperButton.Activated:Connect(function()
+        manager.silent.helpers=not manager.silent.helpers
+        manager.refreshSilent() remember()
+    end)
+    local bossButton=toggleRow("Auto Silent Night Boss",172)
+    bossButton.Activated:Connect(function()
+        manager.silent.boss=not manager.silent.boss
+        manager.refreshSilent() remember()
+    end)
+    for index,item in ipairs(bosses) do
+        local name=item.Name
+        local b=toggleRow("Auto "..name,172+index)
+        b.Activated:Connect(function()
+            manager.silent.enabled[name]=not manager.silent.enabled[name]
+            manager.refreshSilent() remember()
+        end)
+        controls[name]=b
+    end
+    local difficultyRow=panelRow(bossPane,44) difficultyRow.LayoutOrder=172+#bosses+1
+    text(difficultyRow,"Silent Night difficulty",UDim2.fromOffset(10,0),UDim2.new(1,-170,1,0),13)
+    local difficultyButton=button(difficultyRow,"Easy",UDim2.new(1,-154,0,6),UDim2.fromOffset(144,32)) difficultyButton.Name="SilentDifficulty"
+    difficultyButton.Activated:Connect(function()
+        if not manager.openChoice then return end
+        manager.openChoice("Silent Night difficulty",manager.bossDifficulties,manager.silent.difficulty,function(id)
+            manager.silent.difficulty=id
+            manager.refreshSilent() remember()
+        end,difficultyButton,"SilentDifficultyOption_")
+    end)
+    local status=text(panelRow(bossPane,64),"Off",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
+    status.Parent.LayoutOrder=172+#bosses+2
+    manager.refreshSilent=function()
+        helperButton.Text=manager.silent.helpers and "ON" or "OFF"
+        helperButton:SetAttribute("ToggleState",manager.silent.helpers==true)
+        helperButton.BackgroundColor3=manager.silent.helpers and C.selected or C.field
+        bossButton.Text=manager.silent.boss and "ON" or "OFF"
+        bossButton:SetAttribute("ToggleState",manager.silent.boss==true)
+        bossButton.BackgroundColor3=manager.silent.boss and C.selected or C.field
+        for name,b in pairs(controls) do
+            local on=manager.silent.enabled[name]~=false
+            b.Text=on and "ON" or "OFF"
+            b:SetAttribute("ToggleState",on)
+            b.BackgroundColor3=on and C.selected or C.field
+        end
+        difficultyButton.Text=manager.silent.difficulty
+    end
+    manager.refreshSilent()
+    local function beatMap()
+        local ok,decoded=pcall(function() return HttpService:JSONDecode(player:GetAttribute("SilentNightBeat") or "{}") end)
+        return ok and type(decoded)=="table" and decoded or {}
+    end
+    local function activeBoss()
+        local name=tostring(RS:GetAttribute("SNBoss") or "")
+        if name=="" then return nil,nil end
+        return byName[name],name
+    end
+    local function helpersLeft(item)
+        local beat=beatMap()
+        local left={}
+        for _,mini in ipairs(item.Minis) do
+            if not beat[mini.Key] then left[#left+1]=mini end
+        end
+        return left
+    end
+    local function pointOf(object)
+        if not object then return nil end
+        local ok,value=pcall(function()
+            if object:IsA("BasePart") then return object.Position end
+            return object:GetPivot().Position
+        end)
+        return ok and value or nil
+    end
+    local function moveTo(object)
+        local char=player.Character
+        local root=char and char:FindFirstChild("HumanoidRootPart")
+        local point=pointOf(object)
+        if root and point and manager.moveToPoint then
+            manager.moveToPoint({point.X,point.Y,point.Z},object:IsA("Model") and object or nil)
+            task.wait(.35)
+        end
+        return char~=nil
+    end
+    local function startHelper(mini)
+        if type(fireproximityprompt)~="function" then retry=os.clock()+30 status.Text="Executor prompt support unavailable." return false end
+        local live=workspace:FindFirstChild("SilentNightLive")
+        if not live then retry=os.clock()+5 status.Text="Waiting for Silent Night helpers to spawn." return false end
+        local model
+        for _,candidate in ipairs(live:GetChildren()) do
+            if candidate:IsA("Model") and candidate.Name==mini.Key then model=candidate break end
+        end
+        if not model then retry=os.clock()+5 status.Text="Waiting for "..mini.Key.."." return false end
+        local prompt=model:FindFirstChildWhichIsA("ProximityPrompt",true)
+        if not prompt then retry=os.clock()+5 status.Text="No prompt on "..mini.Key.."." return false end
+        if not moveTo(prompt.Parent) then retry=os.clock()+5 status.Text="Character not ready." return false end
+        if not prompt.Enabled then prompt.Enabled=true end
+        state={key=mini.Key,phase="starting",at=os.clock()}
+        status.Text="Fighting "..mini.Key
+        pcall(fireproximityprompt,prompt)
+        return true
+    end
+    local function startBoss(start,item)
+        local remotes=RS:FindFirstChild("SilentNightRemotes")
+        local open=remotes and remotes:FindFirstChild("OpenBoss")
+        local model=RS:FindFirstChild("SilentNightBoss")
+        if model then moveTo(model) end
+        state={key=item.Name,phase="starting",at=os.clock()}
+        status.Text="Starting "..item.Name.." / "..manager.silent.difficulty
+        if open then pcall(function() open:FireServer() end) task.wait(.3) end
+        if not pcall(function() start:FireServer(item.Name,true,manager.silent.difficulty) end) then
+            state=nil retry=os.clock()+20 status.Text="Boss start request failed."
+        end
+    end
+    manager.silentCooldown=function(name,seconds)
+        if not byName[name] then return false end
+        cooldownUntil=os.clock()+math.max(0,tonumber(seconds) or 0)
+        return true
+    end
+    manager.silentPacket=function(packet,detail)
+        if not state then return false end
+        local phase=tostring(packet.Phase or ""):lower()
+        if detail and not detail:find(state.key:lower(),1,true) then return false end
+        if phase=="error" then
+            state=nil retry=os.clock()+20
+        elseif phase=="ended" then
+            local won=tostring(packet.Winner or ""):lower()=="player"
+            status.Text=(won and "Beat " or "Lost ")..state.key
+            state=nil retry=os.clock()+(won and 1.5 or 20)
+            return true
+        elseif phase~="" then
+            state.phase="fighting" state.at=os.clock()
+        end
+        return true
+    end
+    manager.silentTick=function(start,free)
+        local now=os.clock()
+        if state then
+            if now<state.at+240 then
+                status.Text=(state.phase=="starting" and "Starting " or "Fighting ")..state.key
+                return true
+            end
+            state=nil retry=now+20 status.Text="Battle result timed out."
+        end
+        if not manager.silent.helpers and not manager.silent.boss then status.Text="Off" return false end
+        local item,name=activeBoss()
+        if not item then
+            local at=tonumber(RS:GetAttribute("SNNextAt")) or 0
+            if at>os.time() then
+                status.Text="Silent Night in "..math.max(0,at-os.time()).."s ("..tostring(RS:GetAttribute("SNNextBoss") or "?")..")"
+            else
+                status.Text="Silent Night idle"
+            end
+            return false
+        end
+        if now<retry then status.Text="Waiting to retry" return true end
+        if cooldownUntil>now then status.Text=name.." cooldown "..math.ceil(cooldownUntil-now).."s" return true end
+        if not start then status.Text="StartBattle unavailable" return false end
+        if boss and (boss.active or boss.external) then status.Text="Waiting for the boss slot" return true end
+        if manager.roamBusy and manager.roamBusy() then status.Text="Waiting for the roaming slot" return true end
+        local left=helpersLeft(item)
+        if #left>0 then
+            if not manager.silent.helpers then status.Text=name.." helpers left: "..#left return false end
+            return startHelper(left[1])
+        end
+        if manager.silent.boss and manager.silent.enabled[name]~=false then
+            startBoss(start,item)
+            return true
+        end
+        status.Text=name.." unlocked / boss auto off"
+        return false
+    end
+    local eventTick=manager.eventTick
+    manager.eventTick=function(start,free)
+        if manager.silentTick(start,free) then return true end
+        return eventTick and eventTick(start,free) or false
+    end
+    local eventPacket=manager.eventPacket
+    manager.eventPacket=function(packet,detail)
+        if manager.silentPacket(packet,detail) then return true end
+        return eventPacket and eventPacket(packet,detail) or false
+    end
+    local eventCooldown=manager.eventCooldown
+    manager.eventCooldown=function(name,seconds)
+        if manager.silentCooldown(name,seconds) then return true end
+        return eventCooldown and eventCooldown(name,seconds) or false
+    end
+    gui.Destroying:Connect(function() state=nil end)
+end
+
 local newServiceTeleporter=(function()
 -- Discover NPC services only. Never fires prompts or starts an interaction.
 return function(ctx)
@@ -1951,7 +2174,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=2,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,roamEnabled=manager.roamEnabled,roamMode=manager.roamMode,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=2,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,roamEnabled=manager.roamEnabled,roamMode=manager.roamMode,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2025,8 +2248,21 @@ do
             manager.xmasBoss[name]=type(remoteChristmas)=="table" and remoteChristmas[name]==true
         end
         manager.refreshXmas()
-
-
+        local silentConfig=type(raw.misc)=="table" and raw.misc.silent
+        if type(silentConfig)=="table" and manager.silent then
+            manager.silent.helpers=silentConfig.helpers~=false
+            manager.silent.boss=silentConfig.boss~=false
+            local difficulty=type(silentConfig.difficulty)=="string" and silentConfig.difficulty or "Easy"
+            local known=false
+            for _,choice in ipairs(manager.bossDifficulties) do if choice.Id==difficulty then known=true break end end
+            manager.silent.difficulty=known and difficulty or "Easy"
+            if type(silentConfig.enabled)=="table" then
+                for name in pairs(manager.silent.enabled) do
+                    manager.silent.enabled[name]=silentConfig.enabled[name]~=false
+                end
+            end
+        end
+        if manager.refreshSilent then manager.refreshSilent() end
 
         manager.roamMode=type(raw.misc)=="table" and raw.misc.roamMode==true
         if manager.refreshRoam then manager.refreshRoam() end
