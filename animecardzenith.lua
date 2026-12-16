@@ -1550,8 +1550,8 @@ do
         table.sort(bosses,function(a,b) if a.BaseN==b.BaseN then return a.Name<b.Name end return a.BaseN<b.BaseN end)
         for _,item in ipairs(bosses) do byName[item.Name]=item end
     end
-    manager.silent={helpers=true,boss=true,difficulty="Easy",enabled={},progress={}}
-    for _,item in ipairs(bosses) do manager.silent.enabled[item.Name]=true manager.silent.progress[item.Name]=manager.silent.progress[item.Name] or 1 end
+    manager.silent={boss=true,target="any",difficulty="Easy",progress={}}
+    for _,item in ipairs(bosses) do manager.silent.progress[item.Name]=manager.silent.progress[item.Name] or 1 end
     -- Difficulty ladder: each boss climbs Sealed -> Gold -> Prismatic -> Stellar -> Paragon -> Zenith.
     local function tierList() return manager.bossDifficulties or {{Id="Easy",Label="Sealed (Easy)"}} end
     local function tierAt(name)
@@ -1562,6 +1562,10 @@ do
     end
     local function tierLabel(tier) return tier and (tier.Label or tier.Id) or "?" end
     local function tierId(tier) return tier and tier.Id or "Easy" end
+    local function tierByKey(key)
+        for _,tier in ipairs(tierList()) do if tier.Id==key or tier.Label==key then return tier end end
+        return tierList()[1]
+    end
     local function advanceTier(name)
         local list=tierList()
         local index=(tonumber(manager.silent.progress[name]) or 1)+1
@@ -1569,40 +1573,36 @@ do
         manager.silent.progress[name]=index
     end
     local state,retry,cooldownUntil=nil,0,0
-    local controls={}
-    local heading=panelLabel(bossPane,"Silent Night / Helpers + Boss") heading.LayoutOrder=170
-    local function toggleRow(label,order)
+    local heading=panelLabel(bossPane,"Silent Night / Intermission") heading.LayoutOrder=170
+    local function silentRow(label,value,width,order,name)
         local row=panelRow(bossPane,44) row.LayoutOrder=order
-        text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-125,1,0),13)
-        local b=button(row,"OFF",UDim2.new(1,-110,0,6),UDim2.fromOffset(100,32))
-        b.Name="Silent"..(label:gsub("[^%w]",""))
+        text(row,label,UDim2.fromOffset(10,0),UDim2.new(1,-(width+25),1,0),13)
+        local b=button(row,value,UDim2.new(1,-(width+10),0,6),UDim2.fromOffset(width,32))
+        b.Name=name
         return b
     end
-    local helperButton=toggleRow("Auto Silent Night Helpers",171)
-    helperButton.Activated:Connect(function()
-        manager.silent.helpers=not manager.silent.helpers
-        manager.refreshSilent() remember()
-    end)
-    local bossButton=toggleRow("Auto Silent Night Boss",172)
+    local bossButton=silentRow("Auto Intermission Boss","OFF",100,171,"SilentBoss")
     bossButton.Activated:Connect(function()
         manager.silent.boss=not manager.silent.boss
         manager.refreshSilent() remember()
     end)
-    for index,item in ipairs(bosses) do
-        local name=item.Name
-        local b=toggleRow("Auto "..name,172+index)
-        b.Activated:Connect(function()
-            manager.silent.enabled[name]=not manager.silent.enabled[name]
-            manager.refreshSilent() remember()
-        end)
-        controls[name]=b
+    local targetButton=silentRow("Boss target","Any unlocked",210,172,"SilentTarget")
+    local function targetChoices()
+        local list={{Id="any",Label="Any unlocked"}}
+        for _,item in ipairs(bosses) do list[#list+1]={Id=item.Name,Label=item.Name} end
+        return list
     end
-    local difficultyRow=panelRow(bossPane,44) difficultyRow.LayoutOrder=172+#bosses+1
-    text(difficultyRow,"Silent Night difficulty",UDim2.fromOffset(10,0),UDim2.new(1,-170,1,0),13)
-    local difficultyButton=button(difficultyRow,"Easy",UDim2.new(1,-154,0,6),UDim2.fromOffset(144,32)) difficultyButton.Name="SilentDifficulty"
+    targetButton.Activated:Connect(function()
+        if not manager.openChoice then return end
+        manager.openChoice("Silent Night boss target",targetChoices(),manager.silent.target,function(id)
+            manager.silent.target=id
+            manager.refreshSilent() remember()
+        end,targetButton,"SilentTargetOption_")
+    end)
+    local difficultyButton=silentRow("Start tier","Sealed (Easy)",190,173,"SilentDifficulty")
     difficultyButton.Activated:Connect(function()
         if not manager.openChoice then return end
-        manager.openChoice("Silent Night difficulty",manager.bossDifficulties,manager.silent.difficulty,function(id)
+        manager.openChoice("Silent Night start tier",tierList(),manager.silent.difficulty,function(id)
             manager.silent.difficulty=id
             local list=tierList()
             local index=1
@@ -1612,21 +1612,18 @@ do
         end,difficultyButton,"SilentDifficultyOption_")
     end)
     local status=text(panelRow(bossPane,64),"Off",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
-    status.Parent.LayoutOrder=172+#bosses+2
+    status.Parent.LayoutOrder=174
     manager.refreshSilent=function()
-        helperButton.Text=manager.silent.helpers and "ON" or "OFF"
-        helperButton:SetAttribute("ToggleState",manager.silent.helpers==true)
-        helperButton.BackgroundColor3=manager.silent.helpers and C.selected or C.field
         bossButton.Text=manager.silent.boss and "ON" or "OFF"
         bossButton:SetAttribute("ToggleState",manager.silent.boss==true)
         bossButton.BackgroundColor3=manager.silent.boss and C.selected or C.field
-        for name,b in pairs(controls) do
-            local on=manager.silent.enabled[name]~=false
-            b.Text=on and "ON" or "OFF"
-            b:SetAttribute("ToggleState",on)
-            b.BackgroundColor3=on and C.selected or C.field
+        local target=manager.silent.target
+        if type(target)=="string" and byName[target] then
+            targetButton.Text=target.." / "..tierLabel(tierAt(target))
+        else
+            targetButton.Text="Any unlocked"
         end
-        difficultyButton.Text=manager.silent.difficulty
+        difficultyButton.Text=tierLabel(tierByKey(manager.silent.difficulty))
     end
     manager.refreshSilent()
     local function beatMap()
@@ -1765,7 +1762,7 @@ do
             end
             state=nil retry=now+20 status.Text="Battle result timed out."
         end
-        if not manager.silent.helpers and not manager.silent.boss then status.Text="Off" return false end
+        if not manager.silent.boss then status.Text="Off" return false end
         local item,name=activeBoss()
         if not item then
             local at=tonumber(RS:GetAttribute("SNNextAt")) or 0
@@ -1776,6 +1773,11 @@ do
             end
             return false
         end
+        local target=manager.silent.target
+        if type(target)=="string" and target~="any" and target~=name then
+            status.Text=name.." open / target is "..target
+            return false
+        end
         if now<retry then status.Text="Waiting to retry" return true end
         if cooldownUntil>now then status.Text=name.." cooldown "..math.ceil(cooldownUntil-now).."s" return true end
         if not start then status.Text="StartBattle unavailable" return false end
@@ -1784,17 +1786,13 @@ do
         local left=helpersLeft(item)
         if #left>0 then
             local done=#item.Minis-#left
-            if not manager.silent.helpers then status.Text=name.." locked: helpers "..done.."/"..#item.Minis return false end
+            status.Text=name.." locked: helpers "..done.."/"..#item.Minis
             return startHelper(left[1])
         end
         local tier=tierAt(name)
-        if manager.silent.boss and manager.silent.enabled[name]~=false then
-            status.Text=name.." unlocked / "..tierLabel(tier)
-            startBoss(start,item)
-            return true
-        end
-        status.Text=name.." unlocked / "..tierLabel(tier).." / boss auto off"
-        return false
+        status.Text=name.." unlocked / "..tierLabel(tier)
+        startBoss(start,item)
+        return true
     end
     local eventTick=manager.eventTick
     manager.eventTick=function(start,free)
@@ -2314,17 +2312,13 @@ do
         manager.refreshXmas()
         local silentConfig=type(raw.misc)=="table" and raw.misc.silent
         if type(silentConfig)=="table" and manager.silent then
-            manager.silent.helpers=silentConfig.helpers~=false
             manager.silent.boss=silentConfig.boss~=false
+            local target=type(silentConfig.target)=="string" and silentConfig.target or "any"
+            manager.silent.target=target
             local difficulty=type(silentConfig.difficulty)=="string" and silentConfig.difficulty or "Easy"
             local known=false
             for _,choice in ipairs(manager.bossDifficulties) do if choice.Id==difficulty then known=true break end end
             manager.silent.difficulty=known and difficulty or "Easy"
-            if type(silentConfig.enabled)=="table" then
-                for name in pairs(manager.silent.enabled) do
-                    manager.silent.enabled[name]=silentConfig.enabled[name]~=false
-                end
-            end
             if type(silentConfig.progress)=="table" then
                 for name in pairs(manager.silent.progress) do
                     local saved=tonumber(silentConfig.progress[name])
