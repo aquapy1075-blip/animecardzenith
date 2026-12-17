@@ -30,7 +30,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 77 then
+if old and old:GetAttribute("BuildVersion") == 78 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -273,7 +273,7 @@ local window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 77)
+gui:SetAttribute("BuildVersion", 78)
 round(window, 18)
 make("UIStroke", window, {Thickness=1, Transparency=0.38, Color=C.accent})
 make("Frame", window, {Name="AccentLine", Position=UDim2.fromOffset(18, 0), Size=UDim2.new(1, -36, 0, 2), BackgroundColor3=C.accent, BorderSizePixel=0})
@@ -289,7 +289,7 @@ round(iconTile, 10)
 local icon = make("ImageLabel", iconTile, {BackgroundTransparency=1, Size=UDim2.fromScale(1, 1), Image="rbxthumb://type=GameIcon&id=" .. tostring(game.GameId or game.PlaceId) .. "&w=150&h=150", ScaleType=Enum.ScaleType.Crop})
 round(icon, 10)
 text(header, "animecardzenith", UDim2.fromOffset(54, 6), UDim2.new(1, -62, 0, 19), 16).Font = Enum.Font.BuilderSansBold
-local versionTag=text(header,"V82",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
+local versionTag=text(header,"V83",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
 versionTag.TextXAlignment=Enum.TextXAlignment.Center versionTag.BackgroundTransparency=.08 round(versionTag,4)
 skin(versionTag,"BackgroundColor3","selected") skin(versionTag,"TextColor3","accent")
 do
@@ -1632,19 +1632,20 @@ do
     -- Intermission fights run on the roaming remote; Normal is the lowest seal.
     local TIERS={"Normal","Gold","Prismatic","Umbral","Stellar","Secret"}
     manager.silentTiers=TIERS
-    local function clearsMap()
-        local ok,decoded=pcall(function() return HttpService:JSONDecode(player:GetAttribute("SilentNightClears") or "{}") end)
+    local function decodeClears(raw)
+        local ok,decoded=pcall(function() return HttpService:JSONDecode(raw or "{}") end)
         return ok and type(decoded)=="table" and decoded or {}
     end
-    local function topUnlocked(name)
-        local clears=clearsMap()
+    local function clearsMap()
+        return decodeClears(player:GetAttribute("SilentNightClears"))
+    end
+    -- Ladder order: each tier unlocks once the previous tier meets the required clears.
+    local function topFrom(clears,tiers,required,name)
         local index=1
-        for position=2,#TIERS do
-            if (tonumber(clears[name.."_"..TIERS[position-1]]) or 0)>=10 then index=position else break end
+        for position=2,#tiers do
+            if (tonumber(clears[name.."_"..tiers[position-1]]) or 0)>=required then index=position else break end
         end
-        local cap=tonumber(manager.silent.caps[name])
-        if cap then index=math.min(index,cap) end
-        return math.clamp(index,1,#TIERS)
+        return math.clamp(index,1,math.max(1,#tiers))
     end
     local function tierLabel(id)
         if type(id)=="table" then id=id.Id end
@@ -1656,6 +1657,26 @@ do
         if index<1 then index=1 end
         if index>#TIERS then index=#TIERS end
         return index
+    end
+    local function chooseTier(name,packet)
+        local tiers=type(packet)=="table" and type(packet.Difficulties)=="table" and #packet.Difficulties>0 and packet.Difficulties or TIERS
+        local required=type(packet)=="table" and tonumber(packet.ClearsRequired) or 10
+        local clears=type(packet)=="table" and type(packet.ClearsJSON)=="string" and decodeClears(packet.ClearsJSON) or clearsMap()
+        local owner=type(packet)=="table" and tostring(packet.CharacterId or name) or name
+        local unlocked=topFrom(clears,tiers,required,owner)
+        local index
+        if manager.silent.mode=="top" then
+            index=unlocked
+            local cap=tonumber(manager.silent.caps[name])
+            if cap then index=math.min(index,cap) end
+        else
+            index=math.min(tierIndex(name),unlocked)
+        end
+        index=math.clamp(index,1,#tiers)
+        local tier=tiers[index]
+        local ladder=index
+        for position,value in ipairs(TIERS) do if value==tier then ladder=position break end end
+        return tier,ladder,unlocked
     end
     local function tierAt(name)
         local index=tierIndex(name)
@@ -1671,6 +1692,9 @@ do
     local returnedFor=nil
     local roamStart=RS:FindFirstChild("StartRoamingBossBattle")
     local roamUpdate=RS:FindFirstChild("RoamingBossBattleUpdate")
+    local bossRemotes=RS:FindFirstChild("BossRemotes")
+    local openUI=bossRemotes and bossRemotes:FindFirstChild("OpenRoamingBossUI")
+    local openPackets={}
     -- Leaves the raid view once, so the walk happens in the world and not in a lobby.
     local function raidReturn(marker)
         local raid=RS:FindFirstChild("RaidEvent")
@@ -1855,26 +1879,33 @@ do
         end
         return true
     end
-    -- Boss: open the challenge first, then start the roaming battle at the current tier.
+    -- Boss: open the challenge first; the difficulty is picked from the open answer.
     local function startBoss(item)
         local remotes=RS:FindFirstChild("SilentNightRemotes")
         local open=remotes and remotes:FindFirstChild("OpenBoss")
         if not roamStart then status.Text="StartRoamingBossBattle unavailable." return false end
-        local index=manager.silent.mode=="top" and topUnlocked(item.Name) or tierIndex(item.Name)
-        local tier=TIERS[index]
+        if not openUI then status.Text="OpenRoamingBossUI unavailable." return false end
+        if not open then status.Text="OpenBoss unavailable." return false end
         local model=RS:FindFirstChild("SilentNightBoss")
         if model and not manager.silent.range then moveTo(model) end
-        state={key=item.Name,phase="starting",at=os.clock(),tier=tier,index=index}
-        status.Text="Starting "..item.Name.." / "..tierLabel(tier)
-        if open then
-            pcall(function() open:FireServer() end)
-            task.wait(.5)
-        end
-        if not pcall(function() roamStart:FireServer(tier,false) end) then
-            state=nil retry=os.clock()+15 status.Text="Boss start request failed."
+        openPackets[item.Name]=nil
+        state={key=item.Name,phase="opening",at=os.clock()}
+        status.Text="Opening "..item.Name
+        if not pcall(function() open:FireServer() end) then
+            state=nil retry=os.clock()+15 status.Text="Boss open request failed."
             return false
         end
         return true
+    end
+    local openConnection
+    if openUI then
+        openConnection=openUI.OnClientEvent:Connect(function(packet)
+            if type(packet)~="table" then return end
+            local key=tostring(packet.CharacterId or "")
+            if key=="" then return end
+            openPackets[key]=packet
+            if state and state.phase=="opening" and state.key==key then state.openPacket=packet end
+        end)
     end
     manager.silentCooldown=function(name,seconds)
         if not byName[name] then return false end
@@ -1882,7 +1913,7 @@ do
         return true
     end
     manager.silentPacket=function(packet,detail)
-        if not state then return false end
+        if not state or state.phase=="opening" then return false end
         local phase=tostring(packet.Phase or ""):lower()
         if detail and not detail:find(state.key:lower(),1,true) then return false end
         if phase=="error" then
@@ -1901,7 +1932,7 @@ do
     local roamConnection
     if roamUpdate then
         roamConnection=roamUpdate.OnClientEvent:Connect(function(packet)
-            if not state or type(packet)~="table" then return end
+            if not state or state.phase=="opening" or type(packet)~="table" then return end
             local name=tostring(packet.NPCName or "")
             if name=="" or name~=state.key then return end
             local phase=tostring(packet.Phase or ""):lower()
@@ -1911,9 +1942,9 @@ do
             end
             if phase~="ended" and phase~="error" then return end
             local key=state.key
-            local tier=state.tier
+            local index=state.index or tierIndex(key)
+            local tier=state.tier or TIERS[math.clamp(index,1,#TIERS)]
             if phase=="error" then
-                local index=state.index or tierIndex(key)
                 if byName[key] and index>1 then
                     if manager.silent.mode=="top" then manager.silent.caps[key]=index-1 else manager.silent.progress[key]=index-1 end
                     status.Text=tierLabel(TIERS[index]).." locked - dropping to "..tierLabel(TIERS[index-1])
@@ -1933,7 +1964,6 @@ do
                 local clears=type(packet.DifficultyClears)=="table" and packet.DifficultyClears or {}
                 local current=tonumber(clears.Current) or 0
                 local required=tonumber(clears.Required) or 10
-                local index=state.index or tierIndex(key)
                 if index<#TIERS and current>=required then
                     if manager.silent.mode=="top" then
                         manager.silent.caps[key]=nil
@@ -1959,9 +1989,30 @@ do
     manager.silentTick=function()
         local now=os.clock()
         if state then
+            if state.phase=="opening" then
+                local packet=state.openPacket or openPackets[state.key]
+                if packet then
+                    local tier,index=chooseTier(state.key,packet)
+                    state.openPacket=nil
+                    state.tier=tier state.index=index state.phase="starting" state.at=now
+                    status.Text="Starting "..state.key.." / "..tierLabel(tier)
+                    if not pcall(function() roamStart:FireServer(tier,false) end) then
+                        state=nil retry=now+15 status.Text="Boss start request failed."
+                    end
+                    return true
+                end
+                if now<state.at+4 then
+                    status.Text="Opening "..state.key
+                    return true
+                end
+                local key=state.key
+                state=nil retry=now+5 status.Text="No open answer from "..key.." - retrying"
+                return true
+            end
             local limit=state.phase=="starting" and 20 or 300
             if now<state.at+limit then
-                status.Text=(state.phase=="starting" and "Starting " or "Fighting ")..state.key
+                local prefix=state.phase=="starting" and "Starting " or "Fighting "
+                status.Text=prefix..state.key
                     ..(state.tier and (" / "..tierLabel(state.tier)) or "")
                 return true
             end
@@ -2034,6 +2085,7 @@ do
     gui.Destroying:Connect(function()
         state=nil
         if roamConnection then roamConnection:Disconnect() roamConnection=nil end
+        if openConnection then openConnection:Disconnect() openConnection=nil end
     end)
 end
 
