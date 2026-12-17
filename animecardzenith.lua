@@ -1,7 +1,7 @@
 -- Run on the client (LocalScript). Uses the game's existing SkillTreeData/Remote.
 -- Named loadouts and profiles; optional executor-local JSON storage.
--- Native presentation adapted from anime_duel_script.lua: horizontal tabs,
--- BuilderSans typography, theme palettes, outlined controls and appearance settings.
+-- Kamio Mint v2 presentation: grouped sidebar rail, header search, mint dark palette,
+-- collapsible menu groups, keybind reference panel, toast notifications and confirm exit.
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
@@ -17,10 +17,11 @@ local navigate=function() end
 local layoutPages=function() end
 local boss
 local refreshBoss=function() end
-local geometry = {width=805,height=565,zoom=0,x=.5,y=.5}
+local geometry = {width=836,height=550,zoom=0,x=.5,y=.5}
 local render, resize
 local refreshManagers = function() end
 local remember = function() end
+local applySearch = function() end
 local player = Players.LocalPlayer
 assert(player, "Run animecardzenith on the client.")
 local playerGui = player:WaitForChild("PlayerGui")
@@ -30,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 79 then
+if old and old:GetAttribute("BuildVersion") == 80 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -100,6 +101,7 @@ manager.bossCatalog={
 }
 
 local themes={
+    ["Kamio Mint"]={bg='0C0D10',side='111216',panel='16171C',row='212329',text='F1F4F7',muted='C2C7D0',accent='41F6B4',line='272930',selected='14332B',selectedText='F1F4F7',mint='41F6B4',gold='FFD47A',rose='FFA4BE',violet='C1AAFF'},
     Midnight={bg='071522',side='091D2B',panel='0C2634',row='102F3E',text='EAFBFF',muted='88A8B8',accent='42DDEB',line='2D6274',selected='104B59',selectedText='D8FFFF',mint='53E1B0',gold='FFD47A',rose='FFA4BE',violet='C1AAFF'},
     Ocean={bg='08182B',side='0B2036',panel='0E2B42',row='12364D',text='EAF8FF',muted='8DADC6',accent='65C9FF',line='315A7A',selected='17465F',selectedText='DEF6FF',mint='53E1B0',gold='FFD47A',rose='FFA4BE',violet='C1AAFF'},
     Emerald={bg='071C23',side='09252D',panel='0B3036',row='103B3F',text='EAFFF8',muted='8AB7AE',accent='35DCB2',line='2C6663',selected='104F4A',selectedText='D5FFF1',mint='68E9B6',gold='FFD47A',rose='FFA4BE',violet='C1AAFF'},
@@ -110,9 +112,9 @@ local themes={
 local function rgb(hex)
     return Color3.fromRGB(tonumber(hex:sub(1, 2), 16), tonumber(hex:sub(3, 4), 16), tonumber(hex:sub(5, 6), 16))
 end
-local C, themeName, opacity = {}, "Midnight", 15
+local C, themeName, opacity = {}, "Kamio Mint", 0
 local roles = {bg="bg", side="side", panel="panel", field="row", text="text", muted="muted", accent="accent", selected="selected", line="line", selectedText="selectedText", green="mint", red="rose", gold="gold"}
-for key, role in pairs(roles) do C[key] = rgb(themes.Midnight[role]) end
+for key, role in pairs(roles) do C[key] = rgb(themes["Kamio Mint"][role]) end
 local styled, surfaces = setmetatable({}, {__mode="k"}), setmetatable({}, {__mode="k"})
 local refreshAppearance = function() end
 local function make(className, parent, properties)
@@ -166,23 +168,27 @@ local function text(parent, value, pos, size, fontSize)
     })
 end
 local function button(parent, value, pos, size, color)
+    local fill = color == C.panel and C.row or color or C.row
     local b = make("TextButton", parent, {
-        Text = value, Position = pos, Size = size, BackgroundColor3 = color or C.field,
+        Text = value, Position = pos, Size = size, BackgroundColor3 = fill,
         TextColor3 = (color == C.accent or color == C.green or color == C.red) and C.bg or C.text,
         Font = Enum.Font.BuilderSansMedium, TextSize = 12, TextTruncate=Enum.TextTruncate.AtEnd,
-        BorderSizePixel = 0, AutoButtonColor = true,
+        BorderSizePixel = 0, AutoButtonColor = false,
     })
-    round(b)
+    round(b, 8)
+    local edge=make("UIStroke", b, {Name="ButtonOutline", Thickness=1, Transparency=.55, Color=C.line})
     if value=="" and size.X.Offset==48 and size.Y.Offset==28 then
         b.Size=UDim2.fromOffset(42,22)
         b.Position=UDim2.new(pos.X.Scale,pos.X.Offset+3,pos.Y.Scale,pos.Y.Offset+3)
+        b.BackgroundColor3=C.line
         round(b,11)
+        edge:Destroy()
+        return b
     end
-    local edge=make("UIStroke", b, {Name="ButtonOutline", Thickness=1, Transparency=.74, Color=C.accent})
-    b.MouseEnter:Connect(function() edge.Transparency=.45 end)
-    b.MouseLeave:Connect(function() edge.Transparency=.74 end)
-    b.MouseButton1Down:Connect(function() edge.Transparency=.1 end)
-    b.MouseButton1Up:Connect(function() edge.Transparency=.45 end)
+    b.MouseEnter:Connect(function() edge.Transparency=.2 end)
+    b.MouseLeave:Connect(function() edge.Transparency=.55 end)
+    b.MouseButton1Down:Connect(function() edge.Transparency=.05 end)
+    b.MouseButton1Up:Connect(function() edge.Transparency=.2 end)
     return b
 end
 
@@ -268,161 +274,367 @@ do
     raise()
 end
 
-local window = make("Frame", gui, {
-    Name = "Window", Size = UDim2.fromOffset(805, 565),
+local TweenService = game:GetService("TweenService")
+local tint = function(object, properties)
+    TweenService:Create(object, TweenInfo.new(.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties):Play()
+end
+local window, scale, header, headerTitle, search, badge, restore, minimize, close, shade, setWindow, askExit, rail
+local body, skillRoot, skillTabs, activeLoadout, skillBuild, pane, title, treeMenu, description, paths, summary, status, apply, resetApply, stop, clear, enabledButton, enabledKnob
+local scrollPage, panelRow, panelLabel, field, actions, listHost
+
+do
+local GuiService = game:GetService("GuiService")
+local guiInset = 36
+pcall(function() guiInset = math.max(36, GuiService:GetGuiInset().Y) end)
+local function glyph(parent, kind, role)
+    local color = C[role or "muted"]
+    local holder = make("Frame", parent, {Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1})
+    local function bar(x, y, w, h, rot)
+        local f = make("Frame", holder, {
+            AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(x + w / 2, y + h / 2),
+            Size = UDim2.fromOffset(w, h), BackgroundColor3 = color, BorderSizePixel = 0, Rotation = rot or 0,
+        })
+        round(f, math.min(w, h) / 2)
+        return f
+    end
+    if kind == "minus" then
+        bar(3, 9, 14, 2)
+    elseif kind == "close" then
+        bar(10, 10, 15, 2, 45)
+        bar(10, 10, 15, 2, -45)
+    elseif kind == "keys" then
+        for i = 0, 2 do bar(2 + i * 6, 5, 4, 4) end
+        bar(5, 12, 12, 3)
+    elseif kind == "search" then
+        local ring = make("Frame", holder, {Position = UDim2.fromOffset(1, 1), Size = UDim2.fromOffset(11, 11), BackgroundTransparency = 1})
+        make("UIStroke", ring, {Color = color, Thickness = 1.5})
+        round(ring, 6)
+        bar(13, 13, 7, 2, 45)
+    end
+    return holder
+end
+
+window = make("Frame", gui, {
+    Name = "Window", Size = UDim2.fromOffset(836, 550),
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 79)
-round(window, 18)
-make("UIStroke", window, {Thickness=1, Transparency=0.38, Color=C.accent})
-make("Frame", window, {Name="AccentLine", Position=UDim2.fromOffset(18, 0), Size=UDim2.new(1, -36, 0, 2), BackgroundColor3=C.accent, BorderSizePixel=0})
-local scale = make("UIScale", window, {Scale = 1})
-local restore = button(gui, "Open UI", UDim2.fromOffset(12, 80), UDim2.fromOffset(112, 38), C.accent)
-restore.Name = "Restore"
-restore.Visible = false
-local header = make("Frame", window, {
-    BackgroundTransparency = 1, Size = UDim2.new(1, -100, 0, 48), Active = true,
-})
-local iconTile = make("Frame", header, {Position=UDim2.fromOffset(12, 8), Size=UDim2.fromOffset(32, 32), BackgroundColor3=C.selected, BorderSizePixel=0})
-round(iconTile, 10)
-local icon = make("ImageLabel", iconTile, {BackgroundTransparency=1, Size=UDim2.fromScale(1, 1), Image="rbxthumb://type=GameIcon&id=" .. tostring(game.GameId or game.PlaceId) .. "&w=150&h=150", ScaleType=Enum.ScaleType.Crop})
-round(icon, 10)
-text(header, "animecardzenith", UDim2.fromOffset(54, 6), UDim2.new(1, -62, 0, 19), 16).Font = Enum.Font.BuilderSansBold
-local versionTag=text(header,"V84",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
-versionTag.TextXAlignment=Enum.TextXAlignment.Center versionTag.BackgroundTransparency=.08 round(versionTag,4)
-skin(versionTag,"BackgroundColor3","selected") skin(versionTag,"TextColor3","accent")
-do
-    local subtitle=text(header,"-- FPS | -- ms",UDim2.fromOffset(94,27),UDim2.new(1,-220,0,14),10)
-    subtitle.TextWrapped=false subtitle.TextTruncate=Enum.TextTruncate.AtEnd skin(subtitle,"TextColor3","muted")
-    subtitle.Name="PerformanceStats"
-    subtitle.TextSize=11
-    subtitle.Size=UDim2.new(1,-242,0,14)
-    subtitle.Text="-- FPS | -- ms"
-    local frames,elapsed=0,0
-    local function readPing()
-        return player:GetNetworkPing()*1000
-    end
-    local connection=game:GetService("RunService").RenderStepped:Connect(function(dt)
-        frames=frames+1
-        elapsed=elapsed+dt
-        if elapsed<1 then return end
-        local fps=math.floor(frames/elapsed+.5)
-        frames,elapsed=0,0
-        local ok,ms=pcall(readPing)
-        local ping=ok and ms>0 and tostring(math.floor(ms+.5)) or "--"
-        subtitle.Text=string.format("%d FPS | %s ms",fps,ping)
-    end)
-    subtitle.Destroying:Connect(function() connection:Disconnect() end)
-end
-local badge = text(window, "READY", UDim2.new(1, -240, 0, 13), UDim2.fromOffset(96, 22), 11)
-badge.TextXAlignment = Enum.TextXAlignment.Center
-badge.TextColor3 = C.green
-badge.BackgroundTransparency=.08 badge.BackgroundColor3=C.selected round(badge,7)
-local minimize = button(window, "-", UDim2.new(1, -88, 0, 10), UDim2.fromOffset(32, 28))
-button(window,"Size",UDim2.new(1,-136,0,10),UDim2.fromOffset(40,28)).Activated:Connect(function() navigate("Settings") end)
-local close = button(window, "X", UDim2.new(1, -48, 0, 10), UDim2.fromOffset(32, 28))
-skin(close,"TextColor3","red")
-local tabs = make("ScrollingFrame", window, {
-    Name="Sidebar", Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 0, 40),
-    BackgroundColor3 = C.side, BorderSizePixel = 0, ScrollBarThickness = 0,
-    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.X,
-    ScrollingDirection = Enum.ScrollingDirection.X,
-})
-make("UIPadding", tabs, {PaddingTop = UDim.new(0, 4), PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 4)})
-make("UIListLayout", tabs, {Padding = UDim.new(0, 4), FillDirection=Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder})
-make("Frame", window, {Position=UDim2.fromOffset(12, 88), Size=UDim2.new(1, -24, 0, 1), BackgroundColor3=C.accent, BackgroundTransparency=0.55, BorderSizePixel=0})
-local body=make("Frame",window,{Name="WindowBody",Position=UDim2.fromOffset(0,89),Size=UDim2.new(1,0,1,-113),BackgroundTransparency=1,ClipsDescendants=true})
-local skillRoot=make("Frame",body,{Name="SkillTree",Size=UDim2.fromScale(1,1),BackgroundTransparency=1,Visible=false})
-local skillTabs=make("Frame",skillRoot,{Name="SkillSections",Size=UDim2.new(1,0,0,40),BackgroundTransparency=1})
-local activeLoadout=text(skillTabs,"",UDim2.fromOffset(224,3),UDim2.new(1,-236,0,32),12)
-activeLoadout.TextTruncate=Enum.TextTruncate.AtEnd
-activeLoadout.TextWrapped=false
-local skillBuild=make("Frame",skillRoot,{Name="Build",Position=UDim2.fromOffset(0,44),Size=UDim2.new(1,0,1,-44),BackgroundTransparency=1})
+gui:SetAttribute("BuildVersion", 80)
+gui:SetAttribute("KamioMint", true)
+round(window, 13)
+make("UIStroke", window, {Thickness = 1, Transparency = 0, Color = C.line})
+scale = make("UIScale", window, {Scale = 1})
 
-local pane = make("Frame", skillBuild, {
+local sidebar = make("Frame", window, {Name = "Sidebar", Size = UDim2.new(0, 180, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0})
+round(sidebar, 13)
+make("Frame", window, {Name = "SidebarEdge", Position = UDim2.fromOffset(153, 0), Size = UDim2.new(0, 27, 1, 0), BackgroundColor3 = C.side, BorderSizePixel = 0})
+make("Frame", window, {Name = "SidebarDivider", Position = UDim2.new(0, 179, 0, 0), Size = UDim2.new(0, 1, 1, 0), BackgroundColor3 = C.line, BorderSizePixel = 0})
+
+local brand = make("Frame", window, {Name = "Brand", Position = UDim2.fromOffset(16, 15), Size = UDim2.fromOffset(33, 33), BackgroundTransparency = 1})
+local function slash(x, y, w, h, r)
+    local part = make("Frame", brand, {AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = C.accent, BorderSizePixel = 0, Rotation = r or 0})
+    round(part, 2)
+end
+slash(7, 16, 6, 24, 12)
+slash(20, 11, 22, 6, -41)
+slash(20, 23, 17, 6, 46)
+local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOffset(64, 34), 21)
+brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
+local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
+round(versionBadge, 5)
+local versionTag = text(versionBadge, "V85", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
+skin(versionTag, "TextColor3", "accent")
+make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
+
+rail = make("ScrollingFrame", window, {
+    Name = "SidebarRail", Position = UDim2.fromOffset(0, 64), Size = UDim2.new(0, 180, 1, -132),
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = C.line,
+    ScrollingDirection = Enum.ScrollingDirection.Y, CanvasSize = UDim2.new(0, 0, 0, 0),
+})
+
+make("Frame", window, {Position = UDim2.new(0, 15, 1, -70), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
+local profile = make("Frame", window, {Name = "Profile", Position = UDim2.new(0, 8, 1, -62), Size = UDim2.fromOffset(164, 54), BackgroundTransparency = 1})
+local avatar = make("Frame", profile, {Position = UDim2.fromOffset(6, 9), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = C.selected, BorderSizePixel = 0})
+round(avatar, 18)
+local initial = text(avatar, string.upper(player.DisplayName:sub(1, 1)), UDim2.new(), UDim2.fromScale(1, 1), 16)
+initial.TextXAlignment = Enum.TextXAlignment.Center initial.Font = Enum.Font.BuilderSansBold
+skin(initial, "TextColor3", "accent")
+local nameLabel = text(profile, player.DisplayName, UDim2.fromOffset(52, 7), UDim2.fromOffset(106, 18), 12)
+nameLabel.Font = Enum.Font.BuilderSansBold nameLabel.TextWrapped = false nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
+badge = text(profile, "READY", UDim2.fromOffset(52, 25), UDim2.fromOffset(62, 16), 10)
+badge.Font = Enum.Font.BuilderSansBold badge.TextColor3 = C.green badge.TextWrapped = false badge.TextTruncate = Enum.TextTruncate.AtEnd
+local subtitle = text(profile, "-- FPS | -- ms", UDim2.fromOffset(106, 25), UDim2.fromOffset(52, 16), 10)
+subtitle.Name = "PerformanceStats" subtitle.TextXAlignment = Enum.TextXAlignment.Right subtitle.TextWrapped = false
+subtitle.TextTruncate = Enum.TextTruncate.AtEnd subtitle.TextSize = 10 subtitle.Text = "-- FPS | -- ms"
+skin(subtitle, "TextColor3", "muted")
+do
+    local frames, elapsed = 0, 0
+    local function readPing()
+        return player:GetNetworkPing() * 1000
+    end
+    local perfConnection = game:GetService("RunService").RenderStepped:Connect(function(dt)
+        frames = frames + 1
+        elapsed = elapsed + dt
+        if elapsed < 1 then return end
+        local fps = math.floor(frames / elapsed + .5)
+        frames, elapsed = 0, 0
+        local ok, ms = pcall(readPing)
+        local ping = ok and ms > 0 and tostring(math.floor(ms + .5)) or "--"
+        subtitle.Text = string.format("%d FPS | %s ms", fps, ping)
+    end)
+    subtitle.Destroying:Connect(function() perfConnection:Disconnect() end)
+end
+
+header = make("Frame", window, {Name = "Header", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, 0), Size = UDim2.new(1, 0, 0, 54), Active = true})
+headerTitle = text(header, "Auto Boss", UDim2.fromOffset(199, 4), UDim2.fromOffset(270, 33), 21)
+headerTitle.Font = Enum.Font.BuilderSansBold headerTitle.Name = "PageTitle" headerTitle.TextWrapped = false headerTitle.TextTruncate = Enum.TextTruncate.AtEnd
+local author = text(header, "animecardzenith  |  Right Shift: menu  |  F4: keybinds", UDim2.fromOffset(199, 35), UDim2.fromOffset(270, 20), 12)
+skin(author, "TextColor3", "muted") author.Name = "AuthorLine" author.TextWrapped = false author.TextTruncate = Enum.TextTruncate.AtEnd
+local searchShell = make("Frame", header, {Name = "SearchBox", Position = UDim2.fromOffset(479, 15), Size = UDim2.fromOffset(210, 34), BackgroundColor3 = C.side, BorderSizePixel = 0})
+round(searchShell, 8)
+local searchStroke = make("UIStroke", searchShell, {Color = C.line, Thickness = 1})
+local searchGlyph = glyph(searchShell, "search")
+searchGlyph.Position = UDim2.fromOffset(9, 7)
+search = make("TextBox", searchShell, {
+    Name = "SearchControls", Position = UDim2.fromOffset(36, 0), Size = UDim2.fromOffset(166, 34),
+    BackgroundTransparency = 1, Text = "", PlaceholderText = "Search controls", PlaceholderColor3 = C.muted,
+    ClearTextOnFocus = false, Font = Enum.Font.BuilderSans, TextSize = 13, TextColor3 = C.text,
+    TextXAlignment = Enum.TextXAlignment.Left,
+})
+search.Focused:Connect(function() tint(searchStroke, {Color = C.accent}) end)
+search.FocusLost:Connect(function() tint(searchStroke, {Color = C.line}) end)
+search:GetPropertyChangedSignal("Text"):Connect(function() if applySearch then applySearch() end end)
+
+local quickKeys = button(header, "", UDim2.fromOffset(699, 15), UDim2.fromOffset(34, 34), C.side)
+quickKeys.Name = "KeybindsButton"
+local quickGlyph = glyph(quickKeys, "keys")
+quickGlyph.Position = UDim2.fromOffset(7, 7)
+minimize = button(header, "", UDim2.fromOffset(741, 15), UDim2.fromOffset(34, 34), C.side)
+minimize.Name = "Minimize"
+local minGlyph = glyph(minimize, "minus")
+minGlyph.Position = UDim2.fromOffset(7, 7)
+close = button(header, "", UDim2.fromOffset(783, 15), UDim2.fromOffset(34, 34), C.side)
+close.Name = "Close"
+local closeGlyph = glyph(close, "close")
+closeGlyph.Position = UDim2.fromOffset(7, 7)
+
+restore = button(gui, "K", UDim2.fromOffset(12, guiInset + 8), UDim2.fromOffset(44, 44), C.side)
+restore.Name = "Restore"
+restore.TextColor3 = C.accent restore.TextSize = 20 restore.Visible = false
+round(restore, 8)
+restore.ZIndex = 50
+
+function setWindow(show)
+    window.Visible = show
+    restore.Visible = not show
+    if show and manager.closeChoice then pcall(manager.closeChoice) end
+end
+
+local confirming = false
+shade = make("TextButton", gui, {
+    Name = "ExitConfirmation", Position = UDim2.fromScale(0, 0), Size = UDim2.fromScale(1, 1),
+    BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = .38, Text = "",
+    AutoButtonColor = false, Active = true, Visible = false, ZIndex = 100,
+})
+local dialog = make("Frame", shade, {
+    Name = "ExitDialog", AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+    Size = UDim2.fromOffset(360, 176), BackgroundColor3 = C.panel, BorderSizePixel = 0, ZIndex = 101,
+})
+round(dialog, 13)
+make("UIStroke", dialog, {Thickness = 1, Transparency = .3, Color = C.line})
+local dialogTitle = text(dialog, "Exit Zenith?", UDim2.fromOffset(22, 15), UDim2.fromOffset(314, 32), 20)
+dialogTitle.Font = Enum.Font.BuilderSansBold dialogTitle.ZIndex = 102
+local dialogLine1 = text(dialog, "This closes the menu and stops the script.", UDim2.fromOffset(22, 54), UDim2.fromOffset(320, 21), 13)
+dialogLine1.ZIndex = 102
+local dialogLine2 = text(dialog, "Run the script again to reopen Zenith.", UDim2.fromOffset(22, 77), UDim2.fromOffset(320, 21), 13)
+skin(dialogLine2, "TextColor3", "muted") dialogLine2.ZIndex = 102
+local cancel = button(dialog, "Cancel", UDim2.fromOffset(20, 118), UDim2.fromOffset(154, 38), C.row)
+cancel.Name = "Cancel" cancel.ZIndex = 102
+local exit = button(dialog, "Exit Zenith", UDim2.fromOffset(186, 118), UDim2.fromOffset(154, 38), C.red)
+exit.Name = "ConfirmExit" exit.ZIndex = 102
+function askExit()
+    confirming = true
+    if manager.closeChoice then manager.closeChoice() end
+    shade.Visible = true
+end
+cancel.Activated:Connect(function()
+    confirming = false
+    shade.Visible = false
+end)
+exit.Activated:Connect(function()
+    confirming = false
+    shade.Visible = false
+    if manager.closeChoice then manager.closeChoice() end
+    gui:Destroy()
+end)
+
+gui:SetAttribute("ShowKeybinds", false)
+local keyPanel = make("Frame", gui, {
+    Name = "Keybinds", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, guiInset + 8),
+    Size = UDim2.fromOffset(262, 166), BackgroundColor3 = C.side, BorderSizePixel = 0, Visible = false, ZIndex = 20,
+})
+round(keyPanel, 15)
+make("UIStroke", keyPanel, {Thickness = 1, Transparency = .2, Color = C.line})
+local keysMark = glyph(keyPanel, "keys", "accent")
+keysMark.Position = UDim2.fromOffset(12, 11) keysMark.ZIndex = 21
+local keyTitle = text(keyPanel, "Keybinds", UDim2.fromOffset(42, 0), UDim2.fromOffset(160, 42), 15)
+keyTitle.Font = Enum.Font.BuilderSansBold keyTitle.ZIndex = 21
+local hideBinds = button(keyPanel, "x", UDim2.fromOffset(222, 5), UDim2.fromOffset(34, 34), C.side)
+hideBinds.Name = "HideKeybinds" hideBinds.ZIndex = 21 hideBinds.TextColor3 = C.muted
+local function bindRow(index, name, keyText, action)
+    local item = button(keyPanel, "", UDim2.fromOffset(8, 44 + (index - 1) * 38), UDim2.fromOffset(246, 36), C.panel)
+    item.Name = "Bind_" .. name item.ZIndex = 21
+    local edge = item:FindFirstChild("ButtonOutline")
+    if edge then edge.Transparency = .8 end
+    local light = make("Frame", item, {Name = "Indicator", Position = UDim2.fromOffset(8, 15), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = C.muted, BorderSizePixel = 0, ZIndex = 22})
+    round(light, 3)
+    local caption = text(item, name, UDim2.fromOffset(25, 0), UDim2.fromOffset(122, 36), 13)
+    caption.TextWrapped = false caption.TextTruncate = Enum.TextTruncate.AtEnd caption.ZIndex = 22
+    local keyBadge = make("Frame", item, {Position = UDim2.fromOffset(159, 5), Size = UDim2.fromOffset(82, 26), BackgroundColor3 = C.row, BorderSizePixel = 0, ZIndex = 22})
+    round(keyBadge, 5)
+    local keyLabel = text(keyBadge, keyText, UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 12)
+    keyLabel.TextXAlignment = Enum.TextXAlignment.Center keyLabel.Font = Enum.Font.BuilderSansBold keyLabel.TextWrapped = false keyLabel.ZIndex = 23
+    item.Activated:Connect(action)
+    return {item = item, light = light}
+end
+local menuBind = bindRow(1, "Menu", "RShift", function() setWindow(not window.Visible) end)
+local searchBind = bindRow(2, "Search", "/", function() if window.Visible then search:CaptureFocus() end end)
+local hideBind = bindRow(3, "Keybinds", "F4", function() gui:SetAttribute("ShowKeybinds", false) end)
+local function paintBinds()
+    menuBind.light.BackgroundColor3 = window.Visible and C.accent or C.muted
+    searchBind.light.BackgroundColor3 = C.muted
+    hideBind.light.BackgroundColor3 = C.accent
+end
+gui:GetAttributeChangedSignal("ShowKeybinds"):Connect(function()
+    keyPanel.Visible = gui:GetAttribute("ShowKeybinds") == true
+    paintBinds()
+end)
+window:GetPropertyChangedSignal("Visible"):Connect(paintBinds)
+hideBinds.Activated:Connect(function() gui:SetAttribute("ShowKeybinds", false) end)
+quickKeys.Activated:Connect(function() gui:SetAttribute("ShowKeybinds", not gui:GetAttribute("ShowKeybinds")) end)
+paintBinds()
+
+local toastHolder = make("Frame", gui, {
+    Name = "Notifications", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, guiInset + 12),
+    Size = UDim2.fromOffset(330, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 30,
+})
+make("UIListLayout", toastHolder, {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder})
+local toastCount = 0
+function manager.notify(title, content, duration)
+    if not gui.Parent then return end
+    toastCount = toastCount + 1
+    local toast = make("Frame", toastHolder, {Name = "Toast_" .. toastCount, Size = UDim2.fromOffset(330, 64), BackgroundColor3 = C.side, BorderSizePixel = 0, LayoutOrder = -toastCount, ZIndex = 30})
+    round(toast, 10)
+    make("UIStroke", toast, {Thickness = 1, Transparency = .2, Color = C.line})
+    local toastTitle = text(toast, title or "Zenith", UDim2.fromOffset(22, 8), UDim2.fromOffset(290, 18), 13)
+    toastTitle.Font = Enum.Font.BuilderSansBold toastTitle.ZIndex = 31
+    local bodyText = tostring(content or "")
+    local msg = text(toast, bodyText, UDim2.fromOffset(22, 27), UDim2.fromOffset(294, 30), 12)
+    skin(msg, "TextColor3", "muted") msg.ZIndex = 31
+    local lines = math.clamp(math.ceil(#bodyText / 40), 1, 4)
+    local height = 38 + lines * 15
+    toast.Size = UDim2.fromOffset(330, height)
+    make("Frame", toast, {Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(4, height - 20), BackgroundColor3 = C.accent, BorderSizePixel = 0, ZIndex = 31})
+    task.delay(duration or 4, function() if toast.Parent then toast:Destroy() end end)
+end
+
+body = make("Frame", window, {Name = "WindowBody", Position = UDim2.fromOffset(196, 65), Size = UDim2.new(1, -204, 1, -78), BackgroundTransparency = 1, ClipsDescendants = true})
+skillRoot = make("Frame", body, {Name = "SkillTree", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false})
+skillTabs = make("Frame", skillRoot, {Name = "SkillSections", Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1})
+activeLoadout = text(skillTabs, "", UDim2.fromOffset(224, 3), UDim2.new(1, -236, 0, 32), 12)
+activeLoadout.TextTruncate = Enum.TextTruncate.AtEnd
+activeLoadout.TextWrapped = false
+skillBuild = make("Frame", skillRoot, {Name = "Build", Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 1, -44), BackgroundTransparency = 1})
+
+pane = make("Frame", skillBuild, {
     Position = UDim2.fromOffset(10, 100), Size = UDim2.new(1, -20, 0, 290),
     BackgroundColor3 = C.panel, BorderSizePixel = 0,
 })
 round(pane)
-local title=button(pane,"Tree: Luck",UDim2.fromOffset(12,8),UDim2.new(1,-212,0,30))
-title.Name="TreeSelector"
-local treeMenu=make("Frame",pane,{Name="TreeMenu",Position=UDim2.fromOffset(12,44),Size=UDim2.new(1,-24,0,120),BackgroundColor3=C.panel,BorderSizePixel=0,Visible=false,ZIndex=51})
+title = button(pane, "Tree: Luck", UDim2.fromOffset(12, 8), UDim2.new(1, -212, 0, 30))
+title.Name = "TreeSelector"
+treeMenu = make("Frame", pane, {Name = "TreeMenu", Position = UDim2.fromOffset(12, 44), Size = UDim2.new(1, -24, 0, 120), BackgroundColor3 = C.panel, BorderSizePixel = 0, Visible = false, ZIndex = 51})
 round(treeMenu)
 text(pane, "Use this tree", UDim2.new(1, -178, 0, 10), UDim2.fromOffset(108, 28), 13).TextColor3 = C.muted
-local enabledButton = button(pane, "", UDim2.new(1, -60, 0, 10), UDim2.fromOffset(48, 28))
+enabledButton = button(pane, "", UDim2.new(1, -60, 0, 10), UDim2.fromOffset(48, 28))
 round(enabledButton, 14)
-local enabledKnob = make("Frame", enabledButton, {Size=UDim2.fromOffset(16, 16), Position=UDim2.fromOffset(3, 3), BackgroundColor3=C.panel, BorderSizePixel=0})
+enabledKnob = make("Frame", enabledButton, {Size = UDim2.fromOffset(16, 16), Position = UDim2.fromOffset(3, 3), BackgroundColor3 = C.panel, BorderSizePixel = 0})
 round(enabledKnob, 10)
-local description = text(pane, "", UDim2.fromOffset(12, 42), UDim2.new(1, -24, 0, 28), 12)
+description = text(pane, "", UDim2.fromOffset(12, 42), UDim2.new(1, -24, 0, 28), 12)
 description.TextColor3 = C.muted
-local paths = make("ScrollingFrame", pane, {
-    Name="TreePaths",
+paths = make("ScrollingFrame", pane, {
+    Name = "TreePaths",
     Position = UDim2.fromOffset(12, 76), Size = UDim2.new(1, -24, 1, -88),
-    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3,
     CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
 })
 make("UIListLayout", paths, {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
 make("UIPadding", paths, {PaddingBottom = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)})
-local summary = text(skillBuild, "", UDim2.fromOffset(18, 400), UDim2.new(1, -36, 0, 48), 13)
-local status = text(skillBuild, "Ready. Choose paths, then apply.",
+summary = text(skillBuild, "", UDim2.fromOffset(18, 400), UDim2.new(1, -36, 0, 48), 13)
+status = text(skillBuild, "Ready. Choose paths, then apply.",
     UDim2.fromOffset(18, 452), UDim2.new(1, -36, 0, 42), 13)
 status.TextColor3 = C.muted
-local apply = button(skillBuild, "APPLY BUILD", UDim2.fromOffset(18, geometry.height-59), UDim2.fromOffset(180, 36), C.green)
-local resetApply = button(skillBuild, "RESET + APPLY", UDim2.fromOffset(210, geometry.height-59), UDim2.fromOffset(210, 36), C.accent)
-local stop = button(skillBuild, "STOP", UDim2.fromOffset(432, geometry.height-59), UDim2.fromOffset(100, 36), C.red)
-local clear = button(skillBuild, "CLEAR BUILD", UDim2.fromOffset(544, geometry.height-59), UDim2.fromOffset(160, 36))
-local footer = text(window, "Luck  /  Select paths to build", UDim2.new(0, 18, 1, -20), UDim2.new(1, -36, 0, 16), 10)
-footer.TextColor3 = C.muted
-footer.TextWrapped=false
-footer.TextTruncate=Enum.TextTruncate.AtEnd
-local function scrollPage(name,parent)
+apply = button(skillBuild, "APPLY BUILD", UDim2.fromOffset(18, geometry.height - 59), UDim2.fromOffset(180, 36), C.green)
+resetApply = button(skillBuild, "RESET + APPLY", UDim2.fromOffset(210, geometry.height - 59), UDim2.fromOffset(210, 36), C.accent)
+stop = button(skillBuild, "STOP", UDim2.fromOffset(432, geometry.height - 59), UDim2.fromOffset(100, 36), C.red)
+clear = button(skillBuild, "CLEAR BUILD", UDim2.fromOffset(544, geometry.height - 59), UDim2.fromOffset(160, 36))
+function scrollPage(name, parent)
     local page = make("ScrollingFrame", parent or body, {
-        Name=name, Position=UDim2.new(), Size=UDim2.fromScale(1,1),
-        BackgroundTransparency=1, BorderSizePixel=0, Visible=false,
-        CanvasSize=UDim2.new(), AutomaticCanvasSize=Enum.AutomaticSize.Y, ScrollBarThickness=4,
+        Name = name, Position = UDim2.new(), Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
+        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3,
+        ScrollBarImageColor3 = C.line,
     })
     round(page)
-    make("UIPadding", page, {PaddingTop=UDim.new(0, 8), PaddingBottom=UDim.new(0, 12), PaddingLeft=UDim.new(0, 10), PaddingRight=UDim.new(0, 10)})
-    make("UIListLayout", page, {Padding=UDim.new(0, 6), SortOrder=Enum.SortOrder.LayoutOrder})
+    make("UIPadding", page, {PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 8)})
+    make("UIListLayout", page, {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
     return page
 end
-local function panelRow(page, height)
-    local row = make("Frame", page, {Size=UDim2.new(1, -2, 0, height or 44), BackgroundColor3=C.panel, BorderSizePixel=0})
-    make("UIStroke",row,{Name="RowOutline",Thickness=1,Transparency=.38,Color=C.line})
+function panelRow(page, height)
+    local row = make("Frame", page, {Size = UDim2.new(1, -2, 0, height or 44), BackgroundColor3 = C.panel, BorderSizePixel = 0})
+    make("UIStroke", row, {Name = "RowOutline", Thickness = 1, Transparency = .72, Color = C.line})
     row.LayoutOrder = #page:GetChildren()
-    round(row,10)
+    round(row, 8)
+    row:SetAttribute("SearchRow", true)
     return row
 end
-local function panelLabel(page, caption)
-    local row=make("Frame",page,{Size=UDim2.new(1,0,0,24),BackgroundTransparency=1})
-    row.LayoutOrder=#page:GetChildren()
-    local label=text(row,caption,UDim2.fromOffset(2,0),UDim2.new(1,-4,1,0),14)
-    label.Font=Enum.Font.BuilderSansBold skin(label,"TextColor3","accent")
+function panelLabel(page, caption)
+    local row = make("Frame", page, {Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1})
+    row.LayoutOrder = #page:GetChildren()
+    local label = text(row, caption, UDim2.fromOffset(4, 2), UDim2.new(1, -8, 1, -4), 12)
+    label.Font = Enum.Font.BuilderSansBold
+    skin(label, "TextColor3", "accent")
+    row:SetAttribute("SearchRow", true)
     return row
 end
-
-local function field(parent, name, value, position, size)
-    local box = make("TextBox", parent, {Name=name, Text=value, ClearTextOnFocus=false,
-        Position=position, Size=size, Font=Enum.Font.BuilderSans, TextSize=13,
-        TextColor3=C.text, BackgroundColor3=C.bg, BorderSizePixel=0})
-    round(box, 6)
+function field(parent, name, value, position, size)
+    local box = make("TextBox", parent, {
+        Name = name, Text = value, ClearTextOnFocus = false,
+        Position = position, Size = size, Font = Enum.Font.BuilderSans, TextSize = 13,
+        TextColor3 = C.text, BackgroundColor3 = C.row, BorderSizePixel = 0, PlaceholderColor3 = C.muted,
+    })
+    round(box, 7)
+    local edge = make("UIStroke", box, {Name = "FieldOutline", Thickness = 1, Transparency = .5, Color = C.line})
+    box.Focused:Connect(function() edge.Transparency = .1 edge.Color = C.accent end)
+    box.FocusLost:Connect(function() edge.Transparency = .5 edge.Color = C.line end)
     return box
 end
-local function actions(page, definitions)
+function actions(page, definitions)
     local row = panelRow(page, 44)
     for i, def in ipairs(definitions) do
         local callback = def[2]
-        local b = button(row, def[1], UDim2.new((i-1)/#definitions, 6, 0, 6), UDim2.new(1/#definitions, -12, 0, 32))
+        local b = button(row, def[1], UDim2.new((i - 1) / #definitions, 6, 0, 6), UDim2.new(1 / #definitions, -12, 0, 32))
         b.Activated:Connect(callback)
     end
     return row
 end
-local function listHost(page)
-    local host = make("Frame", page, {Size=UDim2.new(1, -4, 0, 0), AutomaticSize=Enum.AutomaticSize.Y, BackgroundTransparency=1})
+function listHost(page)
+    local host = make("Frame", page, {Size = UDim2.new(1, -4, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1})
     host.LayoutOrder = #page:GetChildren()
-    make("UIListLayout", host, {Padding=UDim.new(0, 5), SortOrder=Enum.SortOrder.LayoutOrder})
+    make("UIListLayout", host, {Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder})
     return host
+end
 end
 local raidPane=scrollPage("Raid")
 local weatherPane=scrollPage("Weather")
@@ -456,7 +668,7 @@ do
     manager.ui.themeSelector=button(row,"Midnight  v",UDim2.new(1,-154,.5,-14),UDim2.fromOffset(144,28))
     manager.ui.themeSelector.Name="ThemeSelector"
     manager.ui.themeSelector.Activated:Connect(function()
-        local choices={} for _,name in ipairs({"Midnight","Ocean","Emerald","Violet","Rose","Light"}) do choices[#choices+1]={Id=name,Label=name} end
+        local choices={} for _,name in ipairs({"Kamio Mint","Midnight","Ocean","Emerald","Violet","Rose","Light"}) do choices[#choices+1]={Id=name,Label=name} end
         manager.openChoice("Theme",choices,themeName,function(value) themeName=value applyAppearance() end,manager.ui.themeSelector,"ThemeOption_")
     end)
 end
@@ -2398,13 +2610,14 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=2,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
         manager.storage=value
         status.Text=value
         manager.ui.loadoutStatus.Text=value
+        if manager.notify then manager.notify("Zenith", value, 3) end
         refreshManagers()
     end
     local function idle(requireStoppedBoss)
@@ -2413,7 +2626,7 @@ do
         return true
     end
     local function restore(raw)
-        if type(raw)~="table" or (raw.version~=1 and raw.version~=2) or type(raw.loadouts)~="table" then return false end
+        if type(raw)~="table" or (raw.version~=1 and raw.version~=2 and raw.version~=3) or type(raw.loadouts)~="table" then return false end
         local builds,count={},0
         for name,build in pairs(raw.loadouts) do
             if nameOf(name) and type(build)=="table" then
@@ -2426,8 +2639,13 @@ do
         manager.active=builds[raw.active] and raw.active or sorted(builds)[1]
         state=unpackBuild(builds[manager.active])
         manager.ui.loadoutName.Text=manager.active
-        themeName=themes[raw.theme] and raw.theme or "Midnight"
-        opacity=finite(raw.opacity,15,0,65)
+        if raw.version<3 then
+            themeName="Kamio Mint"
+            opacity=0
+        else
+            themeName=themes[raw.theme] and raw.theme or "Kamio Mint"
+            opacity=finite(raw.opacity,0,0,65)
+        end
         geometry=copyGeometry(raw.geometry)
         local selections=type(raw.selections)=="table" and raw.selections or {}
         local maps={["All maps"]=true} for _,item in ipairs(manager.bossCatalog) do maps[item.Map]=true end
@@ -2827,11 +3045,14 @@ local function updateSummary()
         :format(manager.active, active, nodes, nodes * (tonumber(data.COST) or 2), err or "Apply sends the selected build.")
     summary.TextColor3 = err and C.gold or C.text
     for name,b in pairs(nav.buttons) do
-        b.BackgroundColor3=nav.page==name and C.selected or C.side
-        b.TextColor3=nav.page==name and C.accent or C.muted
-        b:FindFirstChild("NavCaption").TextColor3=nav.page==name and C.selectedText or C.muted
-        b:FindFirstChild("SelectedMarker").Visible=nav.page==name
-        for _,part in ipairs(b:GetDescendants()) do if part.Name=="VectorStroke" then skin(part,"BackgroundColor3",nav.page==name and "accent" or "muted") end end
+        local active=nav.page==name
+        b.BackgroundColor3=active and C.selected or C.side
+        b.TextColor3=active and C.accent or C.muted
+        local caption=b:FindFirstChild("NavCaption")
+        if caption then caption.TextColor3=active and C.selectedText or C.muted end
+        local marker=b:FindFirstChild("SelectedMarker")
+        if marker then marker.Visible=active end
+        for _,part in ipairs(b:GetDescendants()) do if part.Name=="VectorStroke" then skin(part,"BackgroundColor3",active and "accent" or "muted") end end
     end
     for name,b in pairs(nav.subButtons) do
         b.BackgroundColor3=nav.skill==name and C.selected or C.field
@@ -2877,7 +3098,8 @@ render = function()
     if nav.page=="Misc" and nav.misc=="NPCs" and not manager.miscScanned then manager.scanNpcs() end
     if nav.page=="Misc" and nav.misc=="Easter Eggs" then manager.refreshEggs() end
     activeLoadout.Text="Loadout: "..manager.active
-    footer.Text=(nav.page=="Auto Boss" and "Boss" or nav.page)..(isSkill and (" / "..nav.skill.." / "..manager.active) or nav.page=="Misc" and (" / "..nav.misc) or "").."  |  Right Shift: show/hide"
+    headerTitle.Text=nav.page
+    applySearch()
     if not isBuild then return end
     for _, child in ipairs(paths:GetChildren()) do
         if child:IsA("Frame") then child:Destroy() end
@@ -2956,18 +3178,68 @@ title.Activated:Connect(function()
         nav.page="Skill Tree" nav.skill="Build" nav.core=tonumber(value) selected=nav.core render()
     end,title,"TreeOption_")
 end)
-for index,name in ipairs({"Auto Boss","Raid","Guild","Weather","Infinite","Fishing","Traits","Skill Tree","Misc","Config","Settings"}) do
-    local pageName=name
-    local caption=name=="Auto Boss" and "Boss" or name
-    local b=button(tabs,"",UDim2.new(),UDim2.fromOffset(#caption*6+48,32))
-    b.Name="MainNav_"..name b.LayoutOrder=index surfaces[b]=nil
-    local label=text(b,caption,UDim2.fromOffset(32,0),UDim2.new(1,-38,1,0),12)
-    label.Name="NavCaption" label.Font=Enum.Font.BuilderSansBold
-    local glyph=vortexIcon(b,name=="Auto Boss" and "Boss" or name,17,"muted") glyph.Position=UDim2.new(0,8,.5,-8.5)
-    local marker=make("Frame",b,{Name="SelectedMarker",Position=UDim2.new(0,12,1,-2),Size=UDim2.new(1,-24,0,1),BackgroundColor3=C.accent,BorderSizePixel=0,Visible=false})
-    nav.buttons[name]=b
-    b.Activated:Connect(function() navigate(pageName) end)
+nav.groups = {
+    {name="FARMING", tabs={"Auto Boss","Raid","Infinite"}},
+    {name="WORLD", tabs={"Guild","Weather","Fishing","Traits"}},
+    {name="SYSTEM", tabs={"Skill Tree","Misc","Config","Settings"}},
+}
+local navCaptionLabels={["Auto Boss"]="Boss"}
+local navGlyphKinds={["Auto Boss"]="Boss",Raid="Dungeon",Infinite="Infinite",Guild="Guild",Weather="EX",Fishing="Fishing",Traits="Hardcore",["Skill Tree"]="EX",Misc="Hunt",Config="Config",Settings="Settings"}
+local function arrangeRail()
+    local y=4
+    for _,group in ipairs(nav.groups) do
+        if group.header then
+            group.header.Position=UDim2.fromOffset(12,y)
+            group.header.Text=group.name
+            if group.arrow then group.arrow.Text=group.closed and ">" or "v" end
+            y=y+24
+        end
+        for _,name in ipairs(group.tabs) do
+            local b=nav.buttons[name]
+            if b then
+                b.Visible=not group.closed
+                b.Position=UDim2.fromOffset(10,y)
+                if b.Visible then y=y+38 end
+            end
+        end
+        y=y+8
+    end
+    rail.CanvasSize=UDim2.new(0,0,0,y)
 end
+for _,group in ipairs(nav.groups) do
+    local headerButton=make("TextButton",rail,{
+        Name="NavGroup_"..group.name,Text=group.name,Size=UDim2.fromOffset(150,22),Position=UDim2.fromOffset(12,0),
+        BackgroundTransparency=1,BorderSizePixel=0,Font=Enum.Font.BuilderSansBold,TextSize=10,TextColor3=C.muted,
+        TextXAlignment=Enum.TextXAlignment.Left,AutoButtonColor=false,TextTruncate=Enum.TextTruncate.AtEnd,
+    })
+    local groupArrow=text(headerButton,"v",UDim2.fromOffset(134,0),UDim2.fromOffset(14,22),10)
+    groupArrow.Name="GroupArrow" groupArrow.TextXAlignment=Enum.TextXAlignment.Right groupArrow.TextWrapped=false
+    group.header=headerButton group.arrow=groupArrow
+    headerButton.Activated:Connect(function()
+        group.closed=not group.closed
+        arrangeRail()
+    end)
+    for _,name in ipairs(group.tabs) do
+        local pageName=name
+        local b=button(rail,"",UDim2.fromOffset(10,0),UDim2.fromOffset(160,34),C.side)
+        b.Name="MainNav_"..name
+        local edge=b:FindFirstChild("ButtonOutline")
+        if edge then edge:Destroy() end
+        local marker=make("Frame",b,{Name="SelectedMarker",Position=UDim2.fromOffset(0,7),Size=UDim2.fromOffset(3,20),BackgroundColor3=C.accent,BorderSizePixel=0,Visible=false})
+        round(marker,2)
+        local navGlyph=vortexIcon(b,navGlyphKinds[name] or "Config",18,"muted")
+        navGlyph.Name="NavIcon" navGlyph.Position=UDim2.fromOffset(12,8)
+        local caption=text(b,navCaptionLabels[name] or name,UDim2.fromOffset(42,0),UDim2.fromOffset(112,34),13)
+        caption.Name="NavCaption" caption.TextWrapped=false caption.TextTruncate=Enum.TextTruncate.AtEnd
+        caption.TextColor3=C.muted
+        nav.buttons[name]=b
+        b.BackgroundColor3=C.side
+        b.Activated:Connect(function() navigate(pageName) end)
+        b.MouseEnter:Connect(function() if nav.page~=pageName then tint(b,{BackgroundColor3=Color3.fromRGB(26,28,34)}) end end)
+        b.MouseLeave:Connect(function() tint(b,{BackgroundColor3=nav.page==pageName and C.selected or C.side}) end)
+    end
+end
+arrangeRail()
 for index,name in ipairs({"Build","Loadouts"}) do
     local section=name
     local b=button(skillTabs,name,UDim2.fromOffset(10+(index-1)*104,4),UDim2.fromOffset(96,30))
@@ -2986,6 +3258,7 @@ navigate=function(page)
     nav.page=page
     if page=="Traits" and manager.loadTraitCards then manager.loadTraitCards() end
     bossPane.CanvasPosition=Vector2.new(0,0)
+    search.Text=""
     render()
 end
 
@@ -3085,9 +3358,9 @@ stop.Activated:Connect(function()
         status.Text = "Stopping after the pending request."
     end
 end)
-minimize.Activated:Connect(function() manager.closeChoice() treeMenu.Visible=false window.Visible = false restore.Visible = true end)
-restore.Activated:Connect(function() window.Visible = true restore.Visible = false end)
-close.Activated:Connect(function() manager.closeChoice() treeMenu.Visible=false window.Visible = false restore.Visible = true end)
+minimize.Activated:Connect(function() manager.closeChoice() treeMenu.Visible=false setWindow(false) end)
+restore.Activated:Connect(function() setWindow(true) end)
+close.Activated:Connect(askExit)
 gui.Destroying:Connect(function() remember() alive = false cancelled = true end)
 
 do
@@ -3180,17 +3453,27 @@ do
     end
 end
 
-local resizeHandle=button(window,"/",UDim2.new(1,-28,1,-25),UDim2.fromOffset(20,20))
+local resizeHandle=button(window,"/",UDim2.new(1,-24,1,-22),UDim2.fromOffset(18,18))
 resizeHandle.Name="ResizeHandle"
+resizeHandle.BackgroundTransparency=1
+resizeHandle.TextColor3=C.muted
+do
+    local edge=resizeHandle:FindFirstChild("ButtonOutline")
+    if edge then edge:Destroy() end
+end
 -- Drag the title bar or resize handle with mouse or touch.
 local dragging, dragStart, startPosition, dragInput
 local resizing, resizeStart, resizeWidth, resizeHeight, resizeInput
 local connections = {}
 table.insert(connections, UIS.InputBegan:Connect(function(input, used)
-    if not used and input.KeyCode == Enum.KeyCode.RightShift and not UIS:GetFocusedTextBox() then
+    if used or UIS:GetFocusedTextBox() or shade.Visible then return end
+    if input.KeyCode == Enum.KeyCode.RightShift then
         manager.closeChoice() treeMenu.Visible=false
-        window.Visible = not window.Visible
-        restore.Visible = not window.Visible
+        setWindow(not window.Visible)
+    elseif input.KeyCode == Enum.KeyCode.F4 then
+        gui:SetAttribute("ShowKeybinds", not gui:GetAttribute("ShowKeybinds"))
+    elseif input.KeyCode == Enum.KeyCode.Slash and window.Visible then
+        search:CaptureFocus()
     end
 end))
 header.InputBegan:Connect(function(input)
@@ -3237,7 +3520,7 @@ table.insert(connections, UIS.InputEnded:Connect(function(input)
     end
 end))
 layoutPages=function(height,width)
-    local buildHeight=height-157
+    local buildHeight=height-122
     local reserve=compact and 220 or 154
     pane.Position=UDim2.fromOffset(10,0)
     pane.Size=UDim2.new(1,-20,0,math.max(100,buildHeight-reserve))
@@ -3255,6 +3538,61 @@ layoutPages=function(height,width)
         for index,b in ipairs({apply,resetApply,stop,clear}) do
             b.Position=UDim2.new((index-1)/4,12-(index-1)*4,0,buildHeight-56)
             b.Size=UDim2.new(.25,-12,0,36)
+        end
+    end
+end
+
+applySearch=function()
+    local hidden=manager.ui.searchRowsHidden
+    if hidden then
+        for _,row in ipairs(hidden) do
+            if row.Parent then row.Visible=true end
+        end
+    end
+    manager.ui.searchRowsHidden={}
+    local query=tostring(search.Text or ""):lower():match("^%s*(.-)%s*$")
+    if query=="" then return end
+    local active={}
+    if nav.page=="Auto Boss" then active[bossPane]=true
+    elseif nav.page=="Raid" then active[raidPane]=true
+    elseif nav.page=="Guild" then active[manager.ui.guildPane]=true
+    elseif nav.page=="Weather" then active[weatherPane]=true
+    elseif nav.page=="Infinite" then active[infinitePane]=true
+    elseif nav.page=="Fishing" then active[manager.ui.fishingPane]=true
+    elseif nav.page=="Traits" then active[manager.ui.traitPane]=true
+    elseif nav.page=="Misc" then
+        if nav.misc=="NPCs" then active[miscPane]=true
+        elseif nav.misc=="Easter Eggs" then active[eggPane]=true
+        elseif nav.misc=="Automation" then active[automationPane]=true
+        elseif nav.misc=="Gateway" then active[gatewayPane]=true
+        end
+    elseif nav.page=="Config" then active[configPane]=true
+    elseif nav.page=="Settings" then active[appearancePane]=true
+    elseif nav.page=="Skill Tree" then active[skillRoot]=true
+    end
+    local hiddenRows=manager.ui.searchRowsHidden
+    for _,row in ipairs(body:GetDescendants()) do
+        if row:GetAttribute("SearchRow") and row.Visible then
+            local inside=false
+            local parent=row.Parent
+            while parent and parent~=body do
+                if active[parent] then inside=true break end
+                parent=parent.Parent
+            end
+            if inside then
+                local parts={}
+                for _,item in ipairs(row:GetDescendants()) do
+                    if item:IsA("TextLabel") or item:IsA("TextButton") then
+                        parts[#parts+1]=item.Text
+                    elseif item:IsA("TextBox") then
+                        parts[#parts+1]=item.Text.." "..tostring(item.PlaceholderText)
+                    end
+                end
+                if not table.concat(parts," "):lower():find(query,1,true) then
+                    row.Visible=false
+                    hiddenRows[#hiddenRows+1]=row
+                end
+            end
         end
     end
 end
