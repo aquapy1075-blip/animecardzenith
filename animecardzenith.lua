@@ -289,7 +289,7 @@ round(iconTile, 10)
 local icon = make("ImageLabel", iconTile, {BackgroundTransparency=1, Size=UDim2.fromScale(1, 1), Image="rbxthumb://type=GameIcon&id=" .. tostring(game.GameId or game.PlaceId) .. "&w=150&h=150", ScaleType=Enum.ScaleType.Crop})
 round(icon, 10)
 text(header, "animecardzenith", UDim2.fromOffset(54, 6), UDim2.new(1, -62, 0, 19), 16).Font = Enum.Font.BuilderSansBold
-local versionTag=text(header,"V80",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
+local versionTag=text(header,"V81",UDim2.fromOffset(54,27),UDim2.fromOffset(32,14),10)
 versionTag.TextXAlignment=Enum.TextXAlignment.Center versionTag.BackgroundTransparency=.08 round(versionTag,4)
 skin(versionTag,"BackgroundColor3","selected") skin(versionTag,"TextColor3","accent")
 do
@@ -644,6 +644,34 @@ do
     manager.ui.gatewayToggle.Name="AutoJoinGatewayToggle"
     manager.ui.gatewayThumb=make("Frame",manager.ui.gatewayToggle,{Position=UDim2.fromOffset(3,3),Size=UDim2.fromOffset(16,16),BackgroundColor3=C.panel,BorderSizePixel=0}) round(manager.ui.gatewayThumb,10)
     manager.ui.gatewayToggle.Activated:Connect(function() manager.autoGateway=not manager.autoGateway manager.refreshGateway() remember() end)
+end
+do
+    local row=panelRow(gatewayPane,44)
+    text(row,"Min Infinite floor (0 = off)",UDim2.fromOffset(10,0),UDim2.new(1,-175,1,0),13)
+    local box=field(row,"GatewayMinFloor","0",UDim2.new(1,-164,0,6),UDim2.fromOffset(156,32))
+    manager.gatewayMinFloor=0
+    function manager.setGatewayMinFloor(value)
+        local n=tonumber(value)
+        if n and n>=0 and n<=1000000 and n%1==0 then manager.gatewayMinFloor=n end
+        box.Text=tostring(manager.gatewayMinFloor)
+    end
+    function manager.gatewayFloorReady()
+        local minimum=manager.gatewayMinFloor
+        if minimum==0 then return true end
+        local best=0
+        for _,run in pairs(manager.towerRuns or {}) do
+            if run.running and not run.paused and type(run.floor)=="number" then
+                best=math.max(best,run.floor)
+            end
+        end
+        if best>=minimum then return true end
+        return false,"Waiting for tower floor "..minimum.." | "..(best>0 and "Current: "..best or "No active tower")
+    end
+    box.FocusLost:Connect(function()
+        manager.setGatewayMinFloor(box.Text)
+        manager.refreshGateway()
+        remember()
+    end)
 end
 actions(gatewayPane,{{"JOIN NOW",function() manager.joinGateway() end}})
 panelLabel(weatherPane,"WEATHER ALERTS")
@@ -2345,7 +2373,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=2,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,roamEnabled=manager.roamEnabled,roamMode=manager.roamMode,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=2,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,roamEnabled=manager.roamEnabled,roamMode=manager.roamMode,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2389,6 +2417,7 @@ do
         if manager.refreshFishing then manager.refreshFishing() end
         if manager.refreshYamato then manager.refreshYamato() end
         manager.autoGateway=type(raw.misc)=="table" and raw.misc.autoGateway==true
+        manager.setGatewayMinFloor(tonumber(type(raw.misc)=="table" and raw.misc.gatewayMinFloor) or 0)
         manager.gatewayChoice=type(raw.misc)=="table" and type(raw.misc.gatewayChoice)=="string" and raw.misc.gatewayChoice or "Any"
         manager.gatewayWebhook=type(raw.misc)=="table" and type(raw.misc.gatewayWebhook)=="string" and raw.misc.gatewayWebhook or ""
         manager.ui.gatewayWebhook.Text=manager.gatewayWebhook
@@ -3759,7 +3788,9 @@ do
         manager.ui.gatewayThumb.BackgroundColor3=C.panel
         manager.ui.gatewaySelector.Text=manager.gatewayChoice
         local gate=current()
-        if gate then show("Active: "..gate.Name..(on and " | Auto Join on" or " | Join Now to enter"))
+        local ready,why=manager.gatewayFloorReady()
+        if gate and on and not ready then show(gate.Name.." | "..why)
+        elseif gate then show("Active: "..gate.Name..(on and " | Auto Join on" or " | Join Now to enter"))
         else show("No selected gateway is active"..(on and "; watching for spawn." or ".")) end
     end
     function manager.chooseGateway()
@@ -3791,7 +3822,7 @@ do
     local completed=setmetatable({},{__mode="k"})
     local visitedGate
     manager.gateQueued=function()
-        if not manager.autoGateway or player:GetAttribute("InGateway") then return false end
+        if not manager.autoGateway or player:GetAttribute("InGateway") or not manager.gatewayFloorReady() then return false end
         if manager.canYieldRaid and not manager.canYieldRaid() then return false end
         local g=current()
         return g~=nil and not completed[g] and (failed[g] or 0)<3
@@ -3810,6 +3841,10 @@ do
         if not root then show("Character is not ready.") return end
         if not manual and (not manager.autoGateway or current()~=gate) then return end
 
+        if not manual then
+            local ready,why=manager.gatewayFloorReady()
+            if not ready then show(gate.Name.." | "..why) return end
+        end
         if not manager.pauseRaidForGate then return end
         local allowed,reason=manager.pauseRaidForGate(gate,char,manual)
         if not allowed then show(reason) return end
@@ -3822,7 +3857,7 @@ do
                     return alive and not stopped and player.Character==char and root.Parent
                         and gate.Parent and gate.Parent==workspace:FindFirstChild("ActiveGateway")
                         and not player:GetAttribute("InGateway")
-                        and (manual or (manager.autoGateway and current()==gate))
+                        and (manual or (manager.autoGateway and manager.gatewayFloorReady() and current()==gate))
                 end
                 local deadline=os.clock()+18
                 while player:GetAttribute("OnFishingIsland") or (manager.fishingTravelBusy and manager.fishingTravelBusy()) do
@@ -3965,7 +4000,7 @@ do
                     local function live()
                         return alive and not stopped and gate.Parent and (part==gate or part:IsDescendantOf(gate))
                             and player.Character==char and hum.Health>0 and not player:GetAttribute("InGateway")
-                            and (manual or (manager.autoGateway and current()==gate))
+                            and (manual or (manager.autoGateway and manager.gatewayFloorReady() and current()==gate))
                     end
                     if not live() then return end
                     char:PivotTo(CFrame.lookAt(from,goal))
@@ -3982,10 +4017,11 @@ do
                 end
                 for _=1,16 do
                     if player:GetAttribute("InGateway") then break end
-                    if stopped or not alive or not gate.Parent or player.Character~=char then break end
+                    if stopped or not alive or not gate.Parent or player.Character~=char or (not manual and not manager.gatewayFloorReady()) then break end
                     task.wait(.25)
                 end
                 if player:GetAttribute("InGateway") then failed[gate]=0 show("Joined "..gate.Name..".")
+                elseif not manual and not manager.gatewayFloorReady() then manager.refreshGateway()
                 else
                     failed[gate]=(failed[gate] or 0)+1
                     show("Entry not confirmed ("..failed[gate].."/3). "..(failed[gate]>=3 and "Auto Join paused for this gate; use JOIN NOW to retry." or "Retrying in 8s."))
@@ -3998,7 +4034,7 @@ do
             local trip=manager.raidTrip
             if trip and trip.gate==gate then
                 if player:GetAttribute("InGateway") then trip.inside=true end
-                trip.doneTrying=manual or (failed[gate] or 0)>=3
+                trip.doneTrying=manual or not manager.gatewayFloorReady() or (failed[gate] or 0)>=3
                 trip.waitUntil=os.clock()+1
             end
             joining=false manager.enteringGate=false
@@ -5001,7 +5037,7 @@ do
     end
     local function resumeTrip(trip)
         if not manager.autoRaid.enabled then manager.raidTrip=nil return end
-        if not trip.inside and not trip.doneTrying and manager.autoGateway and trip.gate and trip.gate.Parent==workspace:FindFirstChild("ActiveGateway") and trip.gate.Parent and os.clock()<(trip.retryDeadline or 0)
+        if not trip.inside and not trip.doneTrying and manager.autoGateway and manager.gatewayFloorReady() and trip.gate and trip.gate.Parent==workspace:FindFirstChild("ActiveGateway") and trip.gate.Parent and os.clock()<(trip.retryDeadline or 0)
             and (manager.gatewayChoice=="Any" or manager.gatewayChoice==trip.gate.Name) then
             statusLabel.Text="Raid paused. Waiting for gateway retry." return
         end
