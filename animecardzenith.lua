@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 80 then
+if old and old:GetAttribute("BuildVersion") == 81 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -319,7 +319,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 80)
+gui:SetAttribute("BuildVersion", 81)
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
 make("UIStroke", window, {Thickness = 1, Transparency = 0, Color = C.line})
@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V85", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V86", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -2057,9 +2057,8 @@ do
                     end
                 else
                     if manager.silent.mode~="top" then manager.silent.progress[key]=index end
-                    manager.silent.done=key.."@"..tostring(RS:GetAttribute("SNEnds"))
-                    status.Text="Beat "..key.." / "..tierLabel(tier).." - back to the raid"
-                    raidReturn("boss:"..key..":"..tostring(tier))
+                    -- A win advances the clear count, not completion of this event window.
+                    status.Text="Beat "..key.." / "..tierLabel(tier).." - repeating"
                 end
                 retry=os.clock()+2
             else
@@ -2103,12 +2102,6 @@ do
         end
         if not manager.silent.boss then status.Text="Off" return false end
         local item,name=activeBoss()
-        local stamp=name and (name.."@"..tostring(RS:GetAttribute("SNEnds"))) or nil
-        if item and manager.silent.done and manager.silent.done~=stamp then manager.silent.done=nil end
-        if item and manager.silent.done==stamp then
-            status.Text=name.." already beaten - raid running"
-            return false
-        end
         if not item then
             local at=tonumber(RS:GetAttribute("SNNextAt")) or 0
             if at>os.time() then
@@ -2145,7 +2138,6 @@ do
         if not manager.silent.boss then return false end
         local item,name=activeBoss()
         if not item then return false end
-        if manager.silent.done==(name.."@"..tostring(RS:GetAttribute("SNEnds"))) then return false end
         local target=manager.silent.target
         if type(target)=="string" and target~="any" and target~=name then return false end
         return true
