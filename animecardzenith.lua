@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 81 then
+if old and old:GetAttribute("BuildVersion") == 82 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -319,7 +319,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 81)
+gui:SetAttribute("BuildVersion", 82)
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
 make("UIStroke", window, {Thickness = 1, Transparency = 0, Color = C.line})
@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V86", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V87", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -959,6 +959,8 @@ do
     local labels={[0]="Keep current","Preset 1","Preset 2"}
     local controls={}
     local pending,ready
+    local pendingAt,pendingId,nextRequest=0,0,0
+    local pendingThread
     local retry={}
     local function set(key,value)
         picks[key]=(value==1 or value==2) and value or 0
@@ -985,21 +987,32 @@ do
     end
     manager.prepareBossPreset=function(key)
         local slot=picks[key]
-        if pending then return false,"Waiting for preset confirmation..." end
-        if slot==0 then ready=nil return true end
         local now=os.clock()
+        if pending then
+            if now-(pendingAt or now)<12 then return false,"Waiting for preset confirmation..." end
+            -- A lost invoke reply must not freeze every boss scheduler forever.
+            pending=nil pendingId=0 ready=nil retry[key]=now+3
+            if pendingThread and type(task.cancel)=="function" then pcall(task.cancel,pendingThread) end
+            pendingThread=nil
+            return false,"Preset load timed out. Retrying..."
+        end
+        if slot==0 then ready=nil return true end
         if ready and ready.key==key and ready.slot==slot and now<ready.untilTime then
             ready=nil return true
         end
         if now<(retry[key] or 0) then
             return false,labels[slot].." failed. Check saved Bosses preset. Retry in "..math.ceil(retry[key]-now).."s"
         end
-        ready=nil pending=true
-        task.spawn(function()
+        ready=nil pending=true pendingAt=now
+        nextRequest=nextRequest+1
+        local requestId=nextRequest
+        pendingId=requestId
+        pendingThread=task.spawn(function()
             local ok,loaded=pcall(function()
                 return RS:FindFirstChild("TeamPresetAction"):InvokeServer("loadPreset",2,slot)
             end)
-            pending=nil
+            if pendingId~=requestId then return end
+            pending=nil pendingId=0 pendingThread=nil
             if not gui.Parent or picks[key]~=slot then return end
             if ok and loaded then
                 ready={key=key,slot=slot,untilTime=os.clock()+3}
@@ -1009,6 +1022,11 @@ do
         end)
         return false,"Loading Bosses / "..labels[slot].."..."
     end
+    gui.Destroying:Connect(function()
+        pending=nil pendingId=0
+        if pendingThread and type(task.cancel)=="function" then pcall(task.cancel,pendingThread) end
+        pendingThread=nil
+    end)
 end
 manager.ui.bossStatus=text(panelRow(bossPane,40),"Stopped.",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
 manager.ui.bossStatus.TextWrapped=true
@@ -1135,7 +1153,7 @@ end
 local newBossController=(function()
 -- Only explicitly selected difficulties are scheduled; confirmed losses retry the same tier.
 return function(io)
-    local app={running=false,active=nil,external=nil,cursor=1,cooldowns={},tierCooldowns={},retryAt={},resultGrace={},progress={},lastResult={},wins=0,losses=0,status="Stopped.",priority=nil}
+    local app={running=false,active=nil,external=nil,cursor=1,cooldowns={},tierCooldowns={},retryAt={},resultGrace={},progress={},lastResult={},wins=0,losses=0,status="Stopped.",priority=nil,slotBlockedAt=nil}
     app.names=io.names or {"Galactic Tyrant","War Sovereign","Lightning God","Illusion King"}
     app.difficulties=io.difficulties or {
         {Id="Easy",Label="Sealed (Easy)"},{Id="Normal",Label="Gold (Normal)"},
@@ -1248,6 +1266,8 @@ return function(io)
         local any=false
         for name,item in pairs(self.config) do if item.enabled and #item.difficulties>0 and (not io.enabled or io.enabled(name)) then any=true break end end
         if not any then self.status="Select a target and at least one difficulty first." return false end
+        local now=io.clock()
+        if self.external and now-(self.external.lastSeen or 0)>=180 then self.external=nil end
         self.running=true
         self.status=self.active and "Waiting for the current battle." or "Checking selected difficulties."
         return true
@@ -1257,8 +1277,18 @@ return function(io)
     end
     function app:stop()
         self.running=false
-        if self.active and self.active.phase=="syncing" then self.active=nil end
+        self.external=nil
+        if self.active and self.active.phase~="fighting" then self.active=nil end
         self.status=self.active and "Stopped. Waiting for the current battle to end." or "Stopped."
+    end
+    function app:recoverTransient()
+        local now=io.clock()
+        if self.external and now-(self.external.lastSeen or 0)>=180 then self.external=nil end
+        local active=self.active
+        if active and active.phase=="fighting" and now-(active.lastSeen or active.at)>=180 then
+            self.active=nil self.retryAt[active.name]=now+5
+            self.status="No battle updates. Retrying."
+        end
     end
     function app:onBattle(packet)
         if type(packet)~="table" or type(packet.Phase)~="string" then return end
@@ -1269,7 +1299,8 @@ return function(io)
         local incomingDifficulty=aliases[packet.Difficulty] or packet.Difficulty
         local matches=pending and name==pending.name and (packet.Difficulty==nil or incomingDifficulty==pending.difficulty)
         if phase=="error" then
-            if pending and pending.phase=="starting" and (matches or name==nil) then
+            if self.external and (name==nil or self.external.name==name) then self.external=nil end
+            if pending and (pending.phase=="starting" or pending.phase=="fighting") and (matches or name==nil) then
                 self.retryAt[pending.name]=io.clock()+15 self.resultGrace[pending.name]=nil
                 self.status="Battle rejected: "..tostring(packet.Message or "check the game panel")
                 self.active=nil
@@ -1277,7 +1308,7 @@ return function(io)
             return
         end
         if not matches or pending.phase=="syncing" then
-            if phase=="ended" then
+            if phase=="ended" or phase=="error" then
                 if self.external and self.external.name==name then self.external=nil end
             elseif type(name)=="string" then self.external={name=name,lastSeen=io.clock()} end
             return
@@ -1302,7 +1333,8 @@ return function(io)
                 self.retryAt[name]=io.clock()+2 self.resultGrace[name]=io.clock()+2
                 self.status="Lost "..name.." / "..pending.difficulty..". Retry queued."
             else
-                self.running=false self.status="Result missing. Check the battle before restarting."
+                self.retryAt[name]=io.clock()+5 self.resultGrace[name]=io.clock()+5
+                self.status="Result missing for "..name..". Retrying."
             end
         else
             pending.phase="fighting" pending.lastSeen=io.clock()
@@ -1311,35 +1343,44 @@ return function(io)
     end
     function app:tick()
         if not self.running then return end
+        self:recoverTransient()
         local now=io.clock()
-        if self.external then self.status="Waiting for the manual battle to end." return end
+        if self.external then
+            self.status="Waiting for the manual battle to end." return
+        end
         local active=self.active
         if active then
             if active.phase=="syncing" and io.enabled and not io.enabled(active.name) then self.active=nil return end
-            if active.phase=="starting" and io.slotAvailable then
-                local free=io.slotAvailable()
-                if free==false then self.active=nil self.retryAt[active.name]=now+1 self.status="Battle slots full. Waiting for an open slot." return end
-            end
             if active.phase=="syncing" and now>=active.at+1 then
                 local cd=self:remaining(active.name,active.difficulty)
                 if cd and cd>0 then self.active=nil self.status="Cooldown: "..active.name.." / "..active.difficulty return end
+                if io.slotAvailable and io.slotAvailable()==false then
+                    self.slotBlockedAt=self.slotBlockedAt or now
+                    -- A stale slot read must not block forever; let the server arbitrate.
+                    if now-self.slotBlockedAt<20 then self.status="Waiting for a battle slot" return end
+                else
+                    self.slotBlockedAt=nil
+                end
                 if io.prepare then
-                    if io.slotAvailable and io.slotAvailable()==false then self.status="Waiting for a battle slot" return end
                     local prepared,msg=io.prepare("regular")
                     if not prepared then
                         self.status=msg
-                        if msg:find("failed",1,true) then self.active=nil self.retryAt[active.name]=now+10 end
+                        if msg:find("failed",1,true) or msg:find("timed out",1,true) then self.active=nil self.retryAt[active.name]=now+3 end
                         return
                     end
                 end
                 active.phase="starting" active.at=now active.lastSeen=now
                 self.status="Starting "..active.name.." / "..active.difficulty
                 local ok,err=pcall(io.start,active.name,active.difficulty)
-                if not ok then self.running=false self.status="Start request uncertain: "..tostring(err) end
+                if not ok then
+                    self.active=nil self.retryAt[active.name]=now+10
+                    self.status="Start request uncertain: "..tostring(err).." Retrying."
+                else
+                    self.slotBlockedAt=nil
+                end
             elseif active.phase=="starting" and now>=active.at+15 then
-                self.running=false self.status="No start response. Check the current battle, then restart."
-            elseif active.phase=="fighting" and now>=active.lastSeen+180 then
-                self.running=false self.status="No battle updates. Waiting for a confirmed result."
+                self.active=nil self.retryAt[active.name]=now+5
+                self.status="No start response. Retrying."
             end
             return
         end
@@ -1367,7 +1408,7 @@ return function(io)
         self.active={name=pick,difficulty=self:nextDifficulty(pick,true),phase="syncing",at=now}
         self.status="Syncing "..pick.." / "..self.active.difficulty
         local ok,err=pcall(io.sync,pick)
-        if not ok then self.active=nil self.running=false self.status="Sync failed: "..tostring(err) end
+        if not ok then self.active=nil self.retryAt[pick]=now+5 self.status="Sync failed: "..tostring(err).." Retrying." end
     end
     return app
 end
@@ -1402,6 +1443,7 @@ do
         start=function(name,difficulty) assert(ports.StartBattle,"StartBattle unavailable"):FireServer(name,true,difficulty) end,
         slotAvailable=slotAvailable})
     local generation=0
+    local schedulerBusy=false
     local bossSessionRunning=false
     refreshBoss=function()
         if not alive then return end
@@ -1526,13 +1568,19 @@ do
         end)
     end
     manager.schedulerStep=function()
+        if schedulerBusy or not alive then return end
+        schedulerBusy=true
         local ok,err=pcall(function()
-
+        boss:recoverTransient()
+        if manager.silentPending and manager.silentPending() then
+            manager.silentTick() refreshBoss() return
+        end
         if not boss.active and not boss.external and not (manager.roamBusy and manager.roamBusy())
             and manager.eventTick and manager.eventTick(ports.StartBattle,slotAvailable) then refreshBoss() return end
         if boss.running and not (manager.roamBusy and manager.roamBusy()) then boss:tick() end
             refreshBoss()
         end)
+        schedulerBusy=false
         if not ok then warn("[Zenith scheduler] ",err) end
     end
     local function sharedPulse()
@@ -1551,11 +1599,18 @@ end
 do
     -- Shared occupancy indicator for manual and event battles.
     local update=RS:FindFirstChild("RoamingBossBattleUpdate")
-    manager.roamBusy=function() return manager.manualRoam end
+    local seenAt=0
+    manager.roamBusy=function()
+        if not manager.manualRoam then return false end
+        if os.clock()-seenAt>180 then manager.manualRoam=false return false end
+        return true
+    end
     if update then
         local connection=update.OnClientEvent:Connect(function(packet)
             if not alive or type(packet)~="table" then return end
+            seenAt=os.clock()
             manager.manualRoam=packet.Phase~="ended" and packet.Phase~="error"
+            if not manager.manualRoam then seenAt=0 end
         end)
         gui.Destroying:Connect(function() connection:Disconnect() end)
     end
@@ -1713,14 +1768,64 @@ do
                 bosses[#bosses+1]={Name=name,BaseN=0,Minis={}}
             end
         end
+        local fallback={
+            ["Golden Padoru"]={"Rebel Caroler","Stocking Hatchling","Obsidian Stargazer"},
+            ["Winter Diva"]={"Moonlit Snow Hare","Snow Sprite A","Snow Sprite B"},
+            ["Night-Shift Santa"]={"Yato Reindeer","Four-Eyed Reindeer","Giant Sleigh Hound"},
+            ["The Humbug Miser"]={"Lantern of Yesteryear","Spirit of Plenty","The Silent Omen"},
+        }
+        for _,item in ipairs(bosses) do
+            if #item.Minis==0 then
+                for _,key in ipairs(fallback[item.Name] or {}) do
+                    local model=key=="Snow Sprite A" and "Snow Spirit A" or key=="Snow Sprite B" and "Snow Spirit B" or key
+                    item.Minis[#item.Minis+1]={Key=key,Name=key,Model=model,Boss=item.Name}
+                end
+            end
+        end
         table.sort(bosses,function(a,b) if a.BaseN==b.BaseN then return a.Name<b.Name end return a.BaseN<b.BaseN end)
         for _,item in ipairs(bosses) do byName[item.Name]=item end
     end
-    manager.silent={boss=true,target="any",difficulty="Normal",range=true,progress={},caps={},mode="climb"}
+    manager.silent={boss=true,helpers=true,target="any",difficulty="Normal",range=true,progress={},caps={},mode="climb",losses={},lossWindow=nil}
+    manager.silentBosses=byName
     -- Two boss modes: "climb" walks seal -> highest unlocked; "top" only fights the highest unlocked.
     -- Intermission fights run on the roaming remote; Normal is the lowest seal.
     local TIERS={"Normal","Gold","Prismatic","Umbral","Stellar","Secret"}
     manager.silentTiers=TIERS
+    local LOSS_LIMIT=2
+    local function eventWindow()
+        return tonumber(RS:GetAttribute("SNEnds")) or 0
+    end
+    local function lossesMap()
+        if type(manager.silent.losses)~="table" then manager.silent.losses={} end
+        local window=eventWindow()
+        if manager.silent.lossWindow~=window then
+            manager.silent.lossWindow=window
+            manager.silent.losses={}
+        end
+        return manager.silent.losses
+    end
+    local function lossCount(name,tier)
+        local byTier=lossesMap()[name]
+        return byTier and tonumber(byTier[tier]) or 0
+    end
+    local function tierStopped(name,tier)
+        return lossCount(name,tier)>=LOSS_LIMIT
+    end
+    local function recordLoss(name,tier)
+        local map=lossesMap()
+        local byTier=map[name]
+        if type(byTier)~="table" then byTier={} map[name]=byTier end
+        local count=(tonumber(byTier[tier]) or 0)+1
+        byTier[tier]=count
+        return count
+    end
+    function manager.exportSilent()
+        local raw=table.clone(manager.silent)
+        raw.progress=table.clone(raw.progress) raw.caps=table.clone(raw.caps)
+        raw.losses={}
+        for name,tiers in pairs(manager.silent.losses) do raw.losses[name]=table.clone(tiers) end
+        return raw
+    end
     local function decodeClears(raw)
         local ok,decoded=pcall(function() return HttpService:JSONDecode(raw or "{}") end)
         return ok and type(decoded)=="table" and decoded or {}
@@ -1762,15 +1867,19 @@ do
             index=math.min(tierIndex(name),unlocked)
         end
         index=math.clamp(index,1,#tiers)
+        -- A border that already lost twice is skipped for this event window.
+        local picked
+        for candidate=index,1,-1 do
+            if not tierStopped(name,tiers[candidate]) then picked=candidate break end
+        end
+        if not picked then return nil end
+        index=picked
         local tier=tiers[index]
         local ladder=index
         for position,value in ipairs(TIERS) do if value==tier then ladder=position break end end
         return tier,ladder,unlocked
     end
-    local function tierAt(name)
-        local index=tierIndex(name)
-        return TIERS[index],index
-    end
+    local function tierAt(name) return chooseTier(name) end
     local function tierChoices()
         local list={}
         for _,id in ipairs(TIERS) do list[#list+1]={Id=id,Label=tierLabel(id)} end
@@ -1860,8 +1969,12 @@ do
             manager.refreshSilent() remember()
         end,modeButton,"SilentModeOption_")
     end)
+    local helpersLabel=text(panelRow(bossPane,76),"Mini helpers: waiting for an event boss.",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
+    helpersLabel.Name="SilentHelpersStatus" helpersLabel.Parent.LayoutOrder=125
+    helpersLabel.TextWrapped=true
     local status=text(panelRow(bossPane,64),"Off",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
-    status.Parent.LayoutOrder=125
+    status.Name="SilentBossStatus"
+    status.Parent.LayoutOrder=126
     status.TextWrapped=true
     manager.refreshSilent=function()
         difficultyButton.Parent.Visible=manager.bossView.kind=="Event" and manager.silent.mode~="top"
@@ -1876,15 +1989,15 @@ do
         end
         difficultyButton.Text=tierLabel(manager.silent.difficulty)
         modeButton.Text=modeLabel()
+        if manager.refreshSilentHelpers then manager.refreshSilentHelpers() end
     end
-    manager.refreshSilent()
     local function beatMap()
         local ok,decoded=pcall(function() return HttpService:JSONDecode(player:GetAttribute("SilentNightBeat") or "{}") end)
         return ok and type(decoded)=="table" and decoded or {}
     end
     local function aliases(mini)
         local list={}
-        for _,v in ipairs({mini.Key,mini.Model,mini.Name,mini.Who}) do
+        for _,v in pairs({mini.Key,mini.Model,mini.Name,mini.Who}) do
             if type(v)=="string" and v~="" then list[#list+1]=v:lower() end
         end
         return list
@@ -1896,16 +2009,70 @@ do
     end
     local function helpersLeft(item)
         local beat=beatMap()
+        local normalized={}
+        for key,value in pairs(beat) do if type(key)=="string" and value==true then normalized[key:lower()]=true end end
         local left={}
         for _,mini in ipairs(item.Minis) do
             local cleared=false
-            for _,alias in ipairs(aliases(mini)) do
-                if beat[mini.Key] or beat[alias] then cleared=true break end
+            local key=mini.Key
+            if type(key)=="string" and key~="" and beat[key] then cleared=true end
+            if not cleared then
+                for _,alias in ipairs(aliases(mini)) do
+                    if normalized[alias] then cleared=true break end
+                end
             end
             if not cleared then left[#left+1]=mini end
         end
         return left
     end
+    local helperToggle=silentRow("Auto mini helpers (3 per boss)","ON",100,127,"SilentHelpersToggle")
+    helperToggle.Activated:Connect(function()
+        manager.silent.helpers=not manager.silent.helpers
+        manager.refreshSilent() remember()
+    end)
+    local helperRows={}
+    for index,item in ipairs(bosses) do
+        local label=text(panelRow(bossPane,68),item.Name,UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
+        label.Name="SilentMinis_"..item.Name:gsub("%W","")
+        label.Parent.LayoutOrder=127+index label.TextWrapped=true
+        helperRows[item.Name]=label
+    end
+    manager.refreshSilentHelpers=function()
+        helperToggle.Text=manager.silent.helpers and "ON" or "OFF"
+        helperToggle:SetAttribute("ToggleState",manager.silent.helpers==true)
+        helperToggle.BackgroundColor3=manager.silent.helpers and C.selected or C.field
+        for _,entry in ipairs(bosses) do
+            local remaining={}
+            for _,mini in ipairs(helpersLeft(entry)) do remaining[mini]=true end
+            local parts={}
+            for _,mini in ipairs(entry.Minis) do
+                parts[#parts+1]=(remaining[mini] and "[ ] " or "[x] ")..tostring(mini.Key or mini.Name or "?")
+            end
+            helperRows[entry.Name].Text=entry.Name.."\n"..table.concat(parts,", ")
+        end
+        local item,name=activeBoss()
+        if not item then
+            local target=manager.silent.target
+            if type(target)=="string" and byName[target] then item=byName[target] name=target end
+        end
+        if not item then
+            helpersLabel.Text="Mini helpers: waiting for a Silent Night boss (3 per boss)."
+            return
+        end
+        if #item.Minis==0 then
+            helpersLabel.Text=name.." mini helpers: data unavailable"
+            return
+        end
+        local left=helpersLeft(item)
+        local leftSet={}
+        for _,mini in ipairs(left) do leftSet[mini]=true end
+        local parts={}
+        for _,mini in ipairs(item.Minis) do
+            parts[#parts+1]=(leftSet[mini] and "[ ] " or "[x] ")..tostring(mini.Key or mini.Name or "?")
+        end
+        helpersLabel.Text=name.." minis "..(#item.Minis-#left).."/"..#item.Minis..": "..table.concat(parts,", ")
+    end
+    manager.refreshSilent()
     local function pointOf(object)
         if not object then return nil end
         local ok,value=pcall(function()
@@ -1921,41 +2088,58 @@ do
         if root and point and manager.moveToPoint then
             manager.moveToPoint({point.X,point.Y,point.Z},object:IsA("Model") and object or nil)
             task.wait(.35)
+            return true
         end
-        return char~=nil
-    end
-    local function modelMatches(candidate,mini)
-        local name=candidate.Name:lower()
-        for _,alias in ipairs(aliases(mini)) do
-            if name==alias or name:find(alias,1,true) then return true end
-        end
-        local tagged=candidate:GetAttribute("SilentNightKey")
-        if type(tagged)=="string" and tagged==mini.Key then return true end
         return false
+    end
+    local function normalizeLabel(value)
+        return (tostring(value or ""):lower():gsub("[^%w]",""))
+    end
+    local function modelScore(candidate,mini)
+        local name=normalizeLabel(candidate.Name)
+        local tagged=candidate:GetAttribute("SilentNightKey")
+        if type(tagged)=="string" and tagged~="" and tagged==mini.Key then return 5 end
+        -- Snow Sprite A/B share Name/Who; Key and Model must win over those aliases.
+        for _,value in pairs({mini.Key,mini.Model}) do
+            if type(value)=="string" and name==normalizeLabel(value) then return 4 end
+        end
+        for _,value in pairs({mini.Name,mini.Who}) do
+            if type(value)=="string" and name==normalizeLabel(value) then return 2 end
+        end
+        return 0
     end
     -- Helpers are walked to: lobby first, then the prompt, then the prompt is fired.
     local function startHelper(mini)
         if type(fireproximityprompt)~="function" then retry=os.clock()+30 status.Text="Executor prompt support unavailable." return false end
         local live=workspace:FindFirstChild("SilentNightLive")
         if not live then retry=os.clock()+5 status.Text="Waiting for Silent Night helpers to spawn." return false end
-        local model
+        local model,score=nil,0
         for _,candidate in ipairs(live:GetChildren()) do
-            if candidate:IsA("Model") and modelMatches(candidate,mini) then model=candidate break end
+            if candidate:IsA("Model") then
+                local match=modelScore(candidate,mini)
+                if match>score then model=candidate score=match end
+            end
         end
         if not model then
             for _,candidate in ipairs(live:GetDescendants()) do
-                if candidate:IsA("Model") and modelMatches(candidate,mini) then model=candidate break end
+                if candidate:IsA("Model") then
+                    local match=modelScore(candidate,mini)
+                    if match>score then model=candidate score=match end
+                end
             end
         end
         if not model then retry=os.clock()+5 status.Text="Waiting for "..mini.Key.."." return false end
         local prompt=model:FindFirstChildWhichIsA("ProximityPrompt",true)
         if not prompt then retry=os.clock()+5 status.Text="No prompt on "..mini.Key.."." return false end
+        local stamp=eventWindow()
         goLobby()
         status.Text="Walking to "..mini.Key
         if not moveTo(prompt.Parent) then retry=os.clock()+5 status.Text="Character not ready." return false end
         task.wait(.3)
+        if not alive or not manager.silent.boss or not manager.silent.helpers or stamp~=eventWindow() then return false end
+        if tostring(RS:GetAttribute("SNBoss") or "")~=mini.Boss then return false end
         if not prompt.Enabled then prompt.Enabled=true end
-        state={key=mini.Key,phase="starting",at=os.clock()}
+        state={key=mini.Key,mini=mini,phase="starting",at=os.clock(),window=eventWindow()}
         status.Text="Fighting "..mini.Key
         if not pcall(fireproximityprompt,prompt) then
             state=nil retry=os.clock()+5 status.Text="Prompt refused on "..mini.Key return false
@@ -1972,7 +2156,7 @@ do
         local model=RS:FindFirstChild("SilentNightBoss")
         if model and not manager.silent.range then moveTo(model) end
         openPackets[item.Name]=nil
-        state={key=item.Name,phase="opening",at=os.clock()}
+        state={key=item.Name,phase="opening",at=os.clock(),window=eventWindow()}
         status.Text="Opening "..item.Name
         if not pcall(function() open:FireServer() end) then
             state=nil retry=os.clock()+15 status.Text="Boss open request failed."
@@ -1995,31 +2179,19 @@ do
         cooldownUntil=os.clock()+math.max(0,tonumber(seconds) or 0)
         return true
     end
-    manager.silentPacket=function(packet,detail)
-        if not state or state.phase=="opening" then return false end
-        local phase=tostring(packet.Phase or ""):lower()
-        if detail and not detail:find(state.key:lower(),1,true) then return false end
-        if phase=="error" then
-            state=nil retry=os.clock()+15
-        elseif phase=="ended" then
-            local won=tostring(packet.Winner or ""):lower()=="player"
-            local key=state.key
-            status.Text=(won and "Beat " or "Lost ")..key
-            state=nil retry=os.clock()+(won and 2 or 15)
-            return true
-        elseif phase~="" then
-            state.phase="fighting" state.at=os.clock()
-        end
-        return true
-    end
-    local roamConnection
-    if roamUpdate then
-        roamConnection=roamUpdate.OnClientEvent:Connect(function(packet)
+    local function onSilentBattle(packet)
             if not state or state.phase=="opening" or type(packet)~="table" then return end
             local name=tostring(packet.NPCName or "")
-            if name=="" or name~=state.key then return end
+            if name~=state.key then
+                local matched=false
+                if state.mini then
+                    for _,alias in ipairs(aliases(state.mini)) do if name:lower()==alias then matched=true break end end
+                end
+                if not matched then return end
+            end
+            if state.window~=eventWindow() then state=nil return end
             local phase=tostring(packet.Phase or ""):lower()
-            if phase=="active" then
+            if phase=="active" or phase=="running" or phase=="turn" then
                 state.phase="fighting" state.at=os.clock()
                 return
             end
@@ -2037,7 +2209,13 @@ do
                 state=nil retry=os.clock()+10 remember()
                 return
             end
-            local won=tostring(packet.Winner or ""):lower()=="player"
+            local winner=tostring(packet.Winner or ""):lower()
+            if winner=="" then
+                status.Text="Result missing for "..key.." - checking again"
+                state=nil retry=os.clock()+5
+                return
+            end
+            local won=winner=="player"
             if not byName[key] then
                 status.Text=(won and "Beat " or "Lost ")..key
                 state=nil retry=os.clock()+(won and 2 or 15)
@@ -2062,22 +2240,59 @@ do
                 end
                 retry=os.clock()+2
             else
-                status.Text="Lost "..key.." / "..tierLabel(tier).." - retrying same tier"
-                retry=os.clock()+15
+                local tierId=tier or TIERS[math.clamp(index,1,#TIERS)]
+                local count=recordLoss(key,tierId)
+                if count>=LOSS_LIMIT then
+                    status.Text="Lost "..key.." / "..tierLabel(tier).." "..count.."x - border stopped"
+                    retry=os.clock()+5
+                else
+                    status.Text="Lost "..key.." / "..tierLabel(tier).." ("..count.."/"..LOSS_LIMIT..") - retrying same tier"
+                    retry=os.clock()+15
+                end
             end
             state=nil remember()
-        end)
     end
+    manager.silentPacket=function(packet,detail)
+        if not state or state.phase=="opening" then return false end
+        local name=packet.NPCName
+        if not name and type(packet.EnemyTeam)=="table" and type(packet.EnemyTeam[1])=="table" then name=packet.EnemyTeam[1].BaseName end
+        if name~=state.key and not (detail and detail:find(state.key:lower(),1,true)) then return false end
+        local copy=table.clone(packet) copy.NPCName=state.key
+        onSilentBattle(copy)
+        return true
+    end
+    local roamConnection
+    if roamUpdate then
+        roamConnection=roamUpdate.OnClientEvent:Connect(onSilentBattle)
+    end
+    local lastWindow=eventWindow()
+    manager.silentPending=function() return state~=nil end
     manager.silentTick=function()
         local now=os.clock()
+        local stamp=eventWindow()
+        if lastWindow~=stamp then
+            lastWindow=stamp state=nil retry=0 cooldownUntil=0 openPackets={}
+            manager.silent.caps={}
+        end
+        if bossPane.Visible and manager.bossView.kind=="Event" then manager.refreshSilentHelpers() end
         if state then
             if state.phase=="opening" then
+                if not manager.silent.boss then state=nil status.Text="Off" return false end
+                local target=manager.silent.target
+                if tostring(RS:GetAttribute("SNBoss") or "")~=state.key
+                    or (target~="any" and target~=state.key) then state=nil return false end
                 local packet=state.openPacket or openPackets[state.key]
                 if packet then
-                    local tier,index=chooseTier(state.key,packet)
+                    local key=state.key
+                    local tier,index=chooseTier(key,packet)
                     state.openPacket=nil
+                    if not tier then
+                        state=nil retry=now+30
+                        status.Text=key.." borders stopped after "..LOSS_LIMIT.." losses"
+                        return true
+                    end
                     state.tier=tier state.index=index state.phase="starting" state.at=now
-                    status.Text="Starting "..state.key.." / "..tierLabel(tier)
+                    status.Text="Starting "..key.." / "..tierLabel(tier)
                     if not pcall(function() roamStart:FireServer(tier,false) end) then
                         state=nil retry=now+15 status.Text="Boss start request failed."
                     end
@@ -2089,7 +2304,7 @@ do
                 end
                 local key=state.key
                 state=nil retry=now+5 status.Text="No open answer from "..key.." - retrying"
-                return true
+                return false
             end
             local limit=state.phase=="starting" and 20 or 300
             if now<state.at+limit then
@@ -2120,17 +2335,22 @@ do
             status.Text=name.." open / target is "..target
             return false
         end
-        if now<retry then status.Text="Waiting to retry" return true end
-        if cooldownUntil>now then status.Text=name.." cooldown "..math.ceil(cooldownUntil-now).."s" return true end
-        if boss and (boss.active or boss.external) then status.Text="Waiting for the boss slot" return true end
-        if manager.roamBusy and manager.roamBusy() then status.Text="Waiting for the roaming slot" return true end
+        if now<retry then status.Text="Waiting to retry" return false end
+        if cooldownUntil>now then status.Text=name.." cooldown "..math.ceil(cooldownUntil-now).."s" return false end
+        if boss and (boss.active or boss.external) then status.Text="Waiting for the boss slot" return false end
+        if manager.roamBusy and manager.roamBusy() then status.Text="Waiting for the roaming slot" return false end
         local left=helpersLeft(item)
         if #left>0 then
             local done=#item.Minis-#left
             status.Text=name.." locked: helpers "..done.."/"..#item.Minis
+            if not manager.silent.helpers then status.Text=status.Text.." (auto helpers OFF)" return false end
             return startHelper(left[1])
         end
         local tier=tierAt(name)
+        if not tier then
+            status.Text=name.." borders stopped after "..LOSS_LIMIT.." losses"
+            return false
+        end
         status.Text=name.." unlocked / "..tierLabel(tier)
         return startBoss(item)
     end
@@ -2140,7 +2360,8 @@ do
         if not item then return false end
         local target=manager.silent.target
         if type(target)=="string" and target~="any" and target~=name then return false end
-        return true
+        if #helpersLeft(item)>0 then return manager.silent.helpers==true end
+        return chooseTier(name)~=nil
     end
     local eventTick=manager.eventTick
     manager.eventTick=function(start,free)
@@ -2602,7 +2823,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.silent,rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2685,6 +2906,7 @@ do
         local silentConfig=type(raw.misc)=="table" and raw.misc.silent
         if type(silentConfig)=="table" and manager.silent then
             manager.silent.boss=silentConfig.boss~=false
+            manager.silent.helpers=silentConfig.helpers~=false
             manager.silent.range=silentConfig.range~=false
             manager.silent.mode=silentConfig.mode=="top" and "top" or "climb"
             if type(silentConfig.caps)=="table" then
@@ -2706,11 +2928,29 @@ do
                     if saved and saved>=1 then manager.silent.progress[name]=math.floor(saved) end
                 end
             end
+            local savedLosses={}
+            if type(silentConfig.losses)=="table" then
+                for name,tiers in pairs(silentConfig.losses) do
+                    if manager.silentBosses[name] and type(tiers)=="table" then
+                        local clean={}
+                        for tierId,count in pairs(tiers) do
+                            local n=tonumber(count)
+                            local known=false
+                            for _,tier in ipairs(manager.silentTiers) do if tier==tierId then known=true break end end
+                            if known and n and n==n and n>=1 and n<math.huge then clean[tierId]=math.min(99,math.floor(n)) end
+                        end
+                        if next(clean) then savedLosses[name]=clean end
+                    end
+                end
+            end
+            manager.silent.losses=savedLosses
+            manager.silent.lossWindow=tonumber(silentConfig.lossWindow)
         end
         if manager.refreshSilent then manager.refreshSilent() end
 
         if manager.restoreWeatherPotion then manager.restoreWeatherPotion(type(raw.misc)=="table" and raw.misc.weatherPotion) end
         if manager.restoreAutoEndInfinite then manager.restoreAutoEndInfinite(type(raw.misc)=="table" and raw.misc.autoEndInfinite) end
+        if manager.restoreAutoTower then manager.restoreAutoTower(type(raw.misc)=="table" and raw.misc.autoTower) end
         if manager.restoreAutoRaid then manager.restoreAutoRaid(type(raw.misc)=="table" and raw.misc.autoRaid) end
         if manager.restoreExpedition then manager.restoreExpedition(type(raw.misc)=="table" and raw.misc.expedition) end
         if activeKinds.Bosses then manager.startBoss("Bosses") end
@@ -4693,23 +4933,7 @@ do
     local heading=panelLabel(infinitePane,"TOWER CONTROLS") heading.LayoutOrder=-100
     local statusLabel=text(panelRow(infinitePane,44),"Waiting for tower state.",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
     statusLabel.Name="TowerControlStatus" statusLabel.Parent.LayoutOrder=-100
-    local function command(action,mode)
-        if not remote or not remote:IsA("RemoteEvent") then statusLabel.Text="TowerDialog unavailable." return end
-        local state=manager.towerRuns[mode]
-        if action=="pause" and (manager.lastTowerMode~=mode or not state or not state.running) then
-            statusLabel.Text="No active "..mode.." run confirmed. Waiting for its tower update."
-            return
-        end
-        local ok,err=pcall(function()
-            if action=="start" and mode=="Christmas" then
-                local mods=HttpService:JSONDecode(player:GetAttribute("ChristmasModifiers") or "[]")
-                if type(mods)~="table" or not next(mods) then error("Choose a modifier at the Grinch first.") end
-            end
-            if action=="start" then remote:FireServer("start",mode)
-            else remote:FireServer("pause") end
-        end)
-        statusLabel.Text=ok and (action=="start" and "Start / resume requested: " or "Pause requested: ")..mode or "Request failed: "..tostring(err)
-    end
+    local command
     local function normalizeTowerMode(value)
         if type(value)~="string" then return nil end
         local lower=value:lower()
@@ -4718,6 +4942,150 @@ do
         if lower:find("infinite",1,true) then return "Infinite" end
         return nil
     end
+    local function christmasReady()
+        local ok,mods=pcall(function() return HttpService:JSONDecode(player:GetAttribute("ChristmasModifiers") or "[]") end)
+        return ok and type(mods)=="table" and next(mods)~=nil
+    end
+    manager.autoTower={restart=true,autoStart=false,startMode="Infinite"}
+    local autoHeading=panelLabel(infinitePane,"AUTO TOWER") autoHeading.LayoutOrder=-120
+    local autoRestartRow=panelRow(infinitePane,44) autoRestartRow.LayoutOrder=-119
+    text(autoRestartRow,"Auto Restart ended mode",UDim2.fromOffset(10,0),UDim2.new(1,-130,1,0),13)
+    local autoRestartToggle=button(autoRestartRow,"ON",UDim2.new(1,-110,0,6),UDim2.fromOffset(100,32))
+    autoRestartToggle.Name="AutoTowerRestartToggle"
+    local autoStartRow=panelRow(infinitePane,44) autoStartRow.LayoutOrder=-118
+    text(autoStartRow,"Auto Start tower",UDim2.fromOffset(10,0),UDim2.new(1,-130,1,0),13)
+    local autoStartToggle=button(autoStartRow,"OFF",UDim2.new(1,-110,0,6),UDim2.fromOffset(100,32))
+    autoStartToggle.Name="AutoTowerStartToggle"
+    local autoModeRow=panelRow(infinitePane,44) autoModeRow.LayoutOrder=-117
+    text(autoModeRow,"Auto Start mode",UDim2.fromOffset(10,0),UDim2.new(1,-155,1,0),13)
+    local autoModeButton=button(autoModeRow,"Infinite",UDim2.new(1,-164,0,6),UDim2.fromOffset(154,32))
+    autoModeButton.Name="AutoTowerStartMode" dropdownChevron(autoModeButton)
+    local autoStatus=text(panelRow(infinitePane,44),"Auto restart: ON",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),12)
+    autoStatus.Name="AutoTowerStatus" autoStatus.Parent.LayoutOrder=-116
+    autoStatus.TextWrapped=true
+    local restartDue={}
+    local autoRequestAt={}
+    local autoRequestKind={}
+    local AUTO_RETRY=6
+    local function clearAutoRequest(mode)
+        autoRequestAt[mode]=nil
+        autoRequestKind[mode]=nil
+    end
+    local function anyTowerActive()
+        for name,state in pairs(manager.towerRuns) do
+            if state.running or state.paused then return name end
+        end
+        return nil
+    end
+    local function queueTowerRestart(mode)
+        if not manager.autoTower.restart then return end
+        -- Duplicate terminal packets must not keep resetting the restart deadline.
+        restartDue[mode]=restartDue[mode] or os.clock()+3
+    end
+    local function requestTowerStart(mode)
+        remote=RS:FindFirstChild("TowerDialog")
+        if not remote or not remote:IsA("RemoteEvent") then return false,"TowerDialog unavailable." end
+        if mode=="Christmas" and not christmasReady() then return false,"Choose a modifier at the Grinch first." end
+        observedMode=mode
+        local ok,err=pcall(function() remote:FireServer("start",mode) end)
+        if not ok then return false,"Request failed: "..tostring(err) end
+        return true
+    end
+    command=function(action,mode)
+        local run=manager.towerRuns[mode]
+        if not run then return end
+        if action=="start" then
+            local ok,msg=requestTowerStart(mode)
+            if ok then
+                run.paused=false restartDue[mode]=nil clearAutoRequest(mode)
+                -- Reserve the acknowledgement window against the auto-start loop.
+                autoRequestAt[mode]=os.clock() autoRequestKind[mode]="manual"
+            end
+            statusLabel.Text=ok and "Start / resume requested: "..mode or tostring(msg)
+        else
+            if manager.lastTowerMode~=mode or not run.running then
+                statusLabel.Text="No active "..mode.." run confirmed. Waiting for its tower update." return
+            end
+            local ok,err=pcall(function() remote:FireServer("pause") end)
+            if ok then run.paused=true restartDue[mode]=nil clearAutoRequest(mode) end
+            statusLabel.Text=ok and "Pause requested: "..mode or "Request failed: "..tostring(err)
+        end
+    end
+    local function autoEligible(mode,kind)
+        if kind=="manual" then return os.clock()-(autoRequestAt[mode] or 0)<AUTO_RETRY end
+        if kind=="restart" then return manager.autoTower.restart end
+        return manager.autoTower.autoStart and manager.autoTower.startMode==mode
+    end
+    function manager.refreshAutoTower()
+        local opt=manager.autoTower
+        autoRestartToggle.Text=opt.restart and "ON" or "OFF"
+        autoRestartToggle:SetAttribute("ToggleState",opt.restart==true)
+        autoRestartToggle.BackgroundColor3=opt.restart and C.selected or C.field
+        autoStartToggle.Text=opt.autoStart and "ON" or "OFF"
+        autoStartToggle:SetAttribute("ToggleState",opt.autoStart==true)
+        autoStartToggle.BackgroundColor3=opt.autoStart and C.selected or C.field
+        autoModeButton.Text=opt.startMode
+        autoModeRow.Visible=opt.autoStart
+        autoStatus.Text="Auto restart: "..(opt.restart and "ON" or "OFF").." | Auto start: "..(opt.autoStart and opt.startMode or "OFF")
+    end
+    function manager.exportAutoTower()
+        local opt=manager.autoTower
+        return {restart=opt.restart==true,autoStart=opt.autoStart==true,startMode=opt.startMode}
+    end
+    function manager.restoreAutoTower(raw)
+        raw=type(raw)=="table" and raw or {}
+        local mode=normalizeTowerMode(raw.startMode)
+        if mode~="Infinite" and mode~="Ascension" and mode~="Christmas" then mode="Infinite" end
+        manager.autoTower={restart=raw.restart~=false,autoStart=raw.autoStart==true,startMode=mode}
+        for _,m in ipairs({"Infinite","Ascension","Christmas"}) do
+            -- Restoring preferences must not discard an already-ended run.
+            if not manager.autoTower.restart then
+                restartDue[m]=nil
+                if autoRequestKind[m]=="restart" then clearAutoRequest(m) end
+            end
+            if autoRequestKind[m]=="start" and (not manager.autoTower.autoStart or mode~=m) then clearAutoRequest(m) end
+        end
+        manager.refreshAutoTower()
+    end
+    autoRestartToggle.Activated:Connect(function()
+        local opt=manager.autoTower
+        opt.restart=not opt.restart
+        if not opt.restart then
+            for _,m in ipairs({"Infinite","Ascension","Christmas"}) do
+                restartDue[m]=nil
+                if autoRequestKind[m]=="restart" then clearAutoRequest(m) end
+            end
+        end
+        manager.refreshAutoTower() remember()
+    end)
+    autoStartToggle.Activated:Connect(function()
+        local opt=manager.autoTower
+        opt.autoStart=not opt.autoStart
+        if not opt.autoStart then
+            for _,m in ipairs({"Infinite","Ascension","Christmas"}) do
+                if autoRequestKind[m]=="start" then clearAutoRequest(m) end
+            end
+        end
+        manager.refreshAutoTower() remember()
+    end)
+    autoModeButton.Activated:Connect(function()
+        if not manager.openChoice then return end
+        local choices={
+            {Id="Infinite",Label="Infinite Tower"},
+            {Id="Ascension",Label="Ascension Tower"},
+            {Id="Christmas",Label="Christmas Tower"},
+        }
+        manager.openChoice("Auto Start tower mode",choices,manager.autoTower.startMode,function(value)
+            local mode=normalizeTowerMode(value)
+            if mode~="Infinite" and mode~="Ascension" and mode~="Christmas" then return end
+            for _,m in ipairs({"Infinite","Ascension","Christmas"}) do
+                if autoRequestKind[m]=="start" then clearAutoRequest(m) end
+            end
+            manager.autoTower.startMode=mode
+            manager.refreshAutoTower() remember()
+        end,autoModeButton,"AutoTowerModeOption_")
+    end)
+    manager.refreshAutoTower()
     for index,mode in ipairs({"Infinite","Ascension","Christmas"}) do
         local selectedMode=mode
         local row=panelRow(infinitePane,44) row.LayoutOrder=-100+index
@@ -4733,22 +5101,33 @@ do
             if not alive or type(packet)~="table" or packet.BT or packet.Trial or packet.FightNum then return end
             local mode=normalizeTowerMode(packet.Mode)
             if packet.Mode~=nil and not mode then return end
-            mode=mode or observedMode
+            if not mode then
+                -- Native TowerUI starts in Infinite mode. A requested mode takes
+                -- precedence when its first reply omits Mode.
+                mode=observedMode or manager.lastTowerMode or normalizeTowerMode(player:GetAttribute("LastTowerMode")) or "Infinite"
+            end
             if not mode then return end
             observedMode=mode
             local run=manager.towerRuns[mode]
-            if type(packet.Floor)=="number" then run.updated=os.clock() end
-            if type(packet.Floor)=="number" then observedFloor[mode]=packet.Floor end
+            if type(packet.Floor)=="number" then run.updated=os.clock() observedFloor[mode]=packet.Floor end
             local phase=type(packet.Phase)=="string" and packet.Phase:lower() or ""
             if phase=="lost" or phase=="giveup" or phase=="paused" or phase=="fled" or phase=="ended" then
                 run.running=false
                 run.paused=phase=="paused"
                 if not run.paused then run.floor=nil end
+                if run.paused then
+                    restartDue[mode]=nil clearAutoRequest(mode)
+                else
+                    queueTowerRestart(mode)
+                end
             elseif type(packet.Floor)=="number" then
                 if not run.floor or packet.Floor<run.floor then run.id=run.id+1 end
                 run.floor=packet.Floor run.running=true run.paused=false
-            elseif run.paused and (phase=="running" or phase=="resumed") then
+            elseif phase=="running" or phase=="resumed" or phase=="active" or phase=="started" then
                 run.running=true run.paused=false
+            end
+            if run.running then
+                restartDue[mode]=nil clearAutoRequest(mode)
             end
             if run.running and (type(packet.Floor)=="number" or phase=="resumed" or phase=="running") then
                 manager.lastTowerMode=mode
@@ -4757,11 +5136,80 @@ do
                 for key,state in pairs(manager.towerRuns) do
                     if state.running and (not manager.lastTowerMode or (state.updated or 0)>(manager.towerRuns[manager.lastTowerMode].updated or 0)) then manager.lastTowerMode=key end
                 end
-
             end
             statusLabel.Text=mode.." | Floor "..tostring(observedFloor[mode] or "?").." | "..(phase~="" and phase or ((run and run.running) and "Running" or "Waiting"))
         end)
     end
+    local function autoTowerPulse()
+        if not alive then return end
+        local opt=manager.autoTower
+        local now=os.clock()
+        for mode,state in pairs(manager.towerRuns) do
+            if state.running or state.paused then
+                restartDue[mode]=nil
+                clearAutoRequest(mode)
+            end
+        end
+        for mode,kind in pairs(autoRequestKind) do
+            if not autoEligible(mode,kind) then clearAutoRequest(mode) end
+        end
+        for mode,kind in pairs(autoRequestKind) do
+            if kind=="manual" then autoStatus.Text="Waiting for "..mode.." start confirmation." return end
+        end
+        local acted=false
+        for _,mode in ipairs({"Infinite","Ascension","Christmas"}) do
+            local state=manager.towerRuns[mode]
+            if state.paused then
+                restartDue[mode]=nil clearAutoRequest(mode)
+            else
+                local due=restartDue[mode]
+                local requestAt=autoRequestKind[mode]=="restart" and autoRequestAt[mode] or nil
+                local ready=(due and now>=due) or (requestAt and now-requestAt>=AUTO_RETRY and not state.running)
+                if opt.restart and ready and not state.running and not anyTowerActive() then
+                    restartDue[mode]=now+AUTO_RETRY
+                    local ok,msg=requestTowerStart(mode)
+                    autoRequestAt[mode]=now
+                    autoRequestKind[mode]="restart"
+                    autoStatus.Text=ok and ("Restarting "..mode.." tower.") or (msg.." Retrying "..mode.." in "..AUTO_RETRY.."s.")
+                    acted=true
+                    break
+                end
+            end
+        end
+        -- An ended mode always has priority over Auto Start's selected mode,
+        -- including the settle time and retries before confirmation.
+        local restarting=next(restartDue)~=nil
+        if not acted and not restarting and opt.autoStart then
+            local mode=opt.startMode
+            local state=manager.towerRuns[mode]
+            local requestAt=autoRequestAt[mode]
+            if not state.running and not state.paused and not anyTowerActive() then
+                if not requestAt or now-requestAt>=AUTO_RETRY then
+                    local ok,msg=requestTowerStart(mode)
+                    autoRequestAt[mode]=now
+                    autoRequestKind[mode]="start"
+                    autoStatus.Text=ok and ("Auto starting "..mode.." tower.") or (msg.." Retrying "..mode.." in "..AUTO_RETRY.."s.")
+                end
+            end
+        end
+        local active=anyTowerActive()
+        local waiting
+        for _,mode in ipairs({"Infinite","Ascension","Christmas"}) do
+            if restartDue[mode] then waiting=mode break end
+        end
+        if active then
+            autoStatus.Text="Tower "..active.." | Auto restart "..(opt.restart and "ON" or "OFF").." | Auto start "..(opt.autoStart and opt.startMode or "OFF")
+        elseif waiting and not autoRequestAt[waiting] then
+            autoStatus.Text="Restarting "..waiting.." in "..math.max(0,math.ceil(restartDue[waiting]-now)).."s."
+        end
+    end
+    local function autoTowerLoop()
+        if not alive then return end
+        local ok,err=pcall(autoTowerPulse)
+        if not ok then autoStatus.Text="Tower check interrupted; retrying." warn("[Zenith tower] ",err) end
+        task.delay(.5,autoTowerLoop)
+    end
+    task.delay(.5,autoTowerLoop)
     gui.Destroying:Connect(function() if connection then connection:Disconnect() end end)
 end
 
