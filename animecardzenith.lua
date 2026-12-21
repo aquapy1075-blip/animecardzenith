@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 82 then
+if old and old:GetAttribute("BuildVersion") == 83 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -319,7 +319,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 82)
+gui:SetAttribute("BuildVersion", 83)
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
 make("UIStroke", window, {Thickness = 1, Transparency = 0, Color = C.line})
@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V87", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V88", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -7134,6 +7134,13 @@ function manager.initTraits()
     local currency,selected,targets,limit=normal,nil,{},10
     local cards,owned={},{}
     local running,cancelled=false,false
+    local function parseLimit(value,fallback)
+        local n=tonumber(value)
+        if not n or n~=n or n==math.huge or n==-math.huge then return fallback end
+        n=math.floor(n)
+        if n<1 then n=1 end
+        return n
+    end
     local get=RS:FindFirstChild("GetCards")
     local read=RS:FindFirstChild("GetCardTrait")
     local roll=RS:FindFirstChild("RollTrait")
@@ -7150,7 +7157,7 @@ function manager.initTraits()
     local traitButton=pick("Keep any selected trait","TraitTargets")
     local currencyButton=pick("Currency","TraitCurrency")
     local row=panelRow(pane,44)
-    text(row,"Max crystals per start",UDim2.fromOffset(10,0),UDim2.new(1,-140,1,0),13)
+    text(row,"Max crystals per start (no cap)",UDim2.fromOffset(10,0),UDim2.new(1,-140,1,0),13)
     local box=field(row,"TraitRollLimit","10",UDim2.new(1,-130,0,6),UDim2.fromOffset(120,32))
     local batch=false
     local mode=pick("Roll mode","TraitBatch")
@@ -7228,71 +7235,143 @@ function manager.initTraits()
         end,currencyButton,"TraitCost_")
     end)
     box.FocusLost:Connect(function()
-        if not running then limit=math.clamp(math.floor(tonumber(box.Text) or limit),1,10000) end
+        if not running then limit=parseLimit(box.Text,limit) end
         refresh()
     end)
-    local function run()
-        local name=selected
-        local current=read:InvokeServer(name)
-        if cancelled or not alive then return "Stopped." end
-        if current~=nil and type(current)~="table" then return "Could not read current trait." end
-        if current and (current.Error or current.Success==false) then return "Could not read current trait." end
-        if current and current.TraitName and targets[current.TraitName] then return "Already has "..current.TraitName.."." end
-        local bag=wallet:InvokeServer()
-        local balance=type(bag)=="table" and tonumber(bag[currency])
-        local price=currency==normal and 1 or 3
-        if not balance then return "Currency unavailable." end
-        local last="None"
-        local spent=0
-        while limit-spent>=price do
-            if cancelled or not alive then return "Stopped. Spent "..spent.." crystals." end
-            local count=batch and math.min(limit-spent,balance)>=50*price and 50 or 1
-            if balance<price then return "Not enough "..currency..". Last: "..last end
-            status.Text=name.." | Spent "..spent.."/"..limit.." | Rolling x"..count
-            local result=roll:InvokeServer(name,currency,count==50 and 50 or nil)
-            if type(result)~="table" or not result.Success then
-                return type(result)=="table" and tostring(result.Message or "Roll rejected.") or "No roll confirmation."
-            end
-            last=result.TraitName
-            if type(last)~="string" or last=="" then return "Missing trait result. Check the game." end
-            local hit=targets[last]==true
-            local protect=not known[last] or cancelled or not alive
-            if result.NeedsConfirm then
-                resolve:FireServer(name,hit or protect)
-            end
-            local after
-            for check=1,4 do
-                if not alive then return "Stopped." end
-                if check>1 then task.wait(.5) end
-                local data=wallet:InvokeServer()
-                after=type(data)=="table" and tonumber(data[currency])
-                if after and after~=balance then break end
-            end
-            if not after or after>=balance or balance-after>count*price then
-                return "Stopped. Cannot verify cost. Confirmed: "..spent.." | Last: "..last
-            end
-            spent=spent+(balance-after)
-            balance=after
-            status.Text="Spent "..spent.."/"..limit.." | "..last.." | "..balance.." left"
-            if hit or protect or cancelled then return "Stopped. "..status.Text end
-            if limit-spent>=price then task.wait(.25) end
+    local function readTrait(name)
+        local ok,data=pcall(function() return read:InvokeServer(name) end)
+        if not ok then return false,"Could not read current trait." end
+        if data~=nil and type(data)~="table" then return false,"Could not read current trait." end
+        if type(data)=="table" and (data.Error or data.Success==false) then return false,"Could not read current trait." end
+        return true,type(data)=="table" and data.TraitName or nil
+    end
+    local function readBalance()
+        local ok,data=pcall(function() return wallet:InvokeServer() end)
+        if not ok or type(data)~="table" then return nil end
+        return tonumber(data[currency])
+    end
+    local function terminalRollError(message)
+        local text=string.lower(tostring(message or ""))
+        for _,word in ipairs({"not enough","insufficient","don't own","do not own","not owned","doesn't own","does not own","locked","invalid card","card not found","no such card"}) do
+            if string.find(text,word,1,true) then return true end
         end
-        return "Budget reached. Spent "..spent.."/"..limit.." | Last: "..last
+        return false
+    end
+    local function validBalance(after,balance,count,price)
+        return after~=nil and after>=0 and after<balance and balance-after<=count*price
+    end
+    local function runAttempt(state)
+        local name=selected
+        local okRead,current=readTrait(name)
+        if not okRead then return false,current end
+        if current and targets[current] then return true,"Already has "..tostring(current).."." end
+        local balance=readBalance()
+        if not balance then return false,"Currency unavailable." end
+        if state.balance and balance<state.balance then
+            state.spent=state.spent+(state.balance-balance)
+        end
+        state.balance=balance
+        local price=currency==normal and 1 or 3
+        local last=state.last or "None"
+        if limit-state.spent<price then return true,"Budget reached. Spent "..state.spent.."/"..limit.." | Last: "..last end
+        if balance<price then return true,"Not enough "..currency..". Last: "..last end
+        while limit-state.spent>=price do
+            if cancelled or not alive then return true,"Stopped. Spent "..state.spent.." crystals." end
+            if state.balance<price then return true,"Not enough "..currency..". Last: "..last end
+            local count=batch and limit-state.spent>=50*price and state.balance>=50*price and 50 or 1
+            status.Text=name.." | Spent "..state.spent.."/"..limit.." | Rolling x"..count
+            local okRoll,result=pcall(function() return roll:InvokeServer(name,currency,count==50 and 50 or nil) end)
+            if not okRoll then return false,"Roll request failed: "..tostring(result) end
+            if type(result)~="table" or not result.Success then
+                local message=type(result)=="table" and tostring(result.Message or "Roll rejected.") or "No roll confirmation."
+                if terminalRollError(message) then return true,message end
+                return false,message
+            end
+            local trait=result.TraitName
+            if type(trait)~="string" or trait=="" then return false,"Missing trait result. Check the game." end
+            last=trait
+            state.last=trait
+            local hit=targets[trait]==true
+            local stopNow=hit or not known[trait] or cancelled or not alive
+            if stopNow then state.keptTrait=trait end
+            if result.NeedsConfirm then
+                local okResolve=pcall(function() resolve:FireServer(name,stopNow) end)
+                if not okResolve then
+                    if stopNow then
+                        state.keptTrait=nil
+                        return true,"Stopped. Kept "..trait.." | Confirmation pending."
+                    end
+                    return false,"Could not resolve pending trait."
+                end
+            end
+            local after=tonumber(result.Currency)
+            if not validBalance(after,state.balance,count,price) then
+                for check=1,9 do
+                    if not alive then break end
+                    if check>1 then task.wait(.15) end
+                    local fresh=readBalance()
+                    if fresh then after=fresh end
+                    if validBalance(after,state.balance,count,price) then break end
+                end
+            end
+            if not validBalance(after,state.balance,count,price) then
+                if stopNow then
+                    state.keptTrait=nil
+                    return true,"Stopped. "..trait.." | Cost not verified. Spent "..state.spent.."/"..limit
+                end
+                return false,"Could not verify cost."
+            end
+            state.spent=state.spent+(state.balance-after)
+            state.balance=after
+            state.retries=0
+            status.Text="Spent "..state.spent.."/"..limit.." | "..trait.." | "..after.." left"
+            if stopNow then
+                state.keptTrait=nil
+                return true,"Stopped. "..status.Text
+            end
+            if limit-state.spent>=price then task.wait(.02) end
+        end
+        return true,"Budget reached. Spent "..state.spent.."/"..limit.." | Last: "..last
     end
     start.Activated:Connect(function()
         if running then cancelled=true refresh() return end
         if not selected or not owned[selected] then status.Text="Choose an owned card first." return end
         if not next(targets) then status.Text="Choose at least one target trait." return end
         if not (read and roll and resolve and wallet) then status.Text="Trait service unavailable." return end
-        limit=math.clamp(math.floor(tonumber(box.Text) or limit),1,10000)
+        limit=parseLimit(box.Text,limit)
         if currency==shards and limit<3 then status.Text="Need 3 shards per roll." return end
         running=true cancelled=false refresh()
         task.spawn(function()
-            local ok,message=pcall(run)
+            local state={spent=0,balance=nil,last="None",retries=0}
+            local message,done="Stopped.",false
+            while alive and not cancelled do
+                local ok,finished,reason=pcall(runAttempt,state)
+                if not ok then
+                    local err=finished
+                    finished=false
+                    reason="Unexpected interruption: "..tostring(err)
+                end
+                if state.keptTrait then
+                    message="Stopped. Kept "..state.keptTrait.." | Spent "..state.spent.."/"..limit
+                    done=true
+                    break
+                end
+                if finished then
+                    message=reason or "Stopped."
+                    done=true
+                    break
+                end
+                if not alive or cancelled then break end
+                state.retries=state.retries+1
+                local delay=math.min(1.5,.2*2^math.min(state.retries-1,3))
+                status.Text=selected.." | Auto-restart "..state.retries.." in "..string.format("%.2f",delay).."s | "..tostring(reason)
+                task.wait(delay)
+            end
+            if not done then message="Stopped. Spent "..state.spent.." crystals." end
             running=false
             if not alive then return end
             refresh()
-            status.Text=ok and message or "Roll interrupted. Check the current trait before restarting."
+            status.Text=message
             if get then get:FireServer() end
         end)
     end)
