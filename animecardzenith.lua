@@ -6889,14 +6889,14 @@ do
         if reading or os.clock()<nextRead then return end
         reading=true nextRead=os.clock()+6
         task.spawn(function()
-            local success=pcall(function()
+            local success,err=pcall(function()
                 local r=request:InvokeServer("State")
                 if not alive or not player:GetAttribute("OnFishingIsland") then return end
                 if not r or not r.ok then error("State unavailable") end
                 state=r.data renderState(state)
             end)
             reading=false
-            if not success and alive then state=nil feedback.Text="Waiting for fishing data." end
+            if not success and alive then state=nil feedback.Text="Fishing data err: "..tostring(err):sub(1,90) end
         end)
     end
     local function locate(ui)
