@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V92", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V93", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -7237,16 +7237,14 @@ do
         return score or fallbackSize or math.huge
     end
     local function handleSwapPopup()
+        local ui=playerGui:FindFirstChild("FishingUI")
+        if not ui or not ui.Enabled then return false end
         local bestBtn,bestScore=nil,math.huge
-        for _,guiObj in ipairs(playerGui:GetChildren()) do
-            if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
-                for _,v in ipairs(guiObj:GetDescendants()) do
-                    if v:IsA("GuiButton") and v.Visible and isShown(v) and buttonLabel(v)=="swap" then
-                        local score=v.Parent and rowBuffScore(v.Parent) or math.huge
-                        if not bestBtn or score<bestScore then
-                            bestBtn,bestScore=v,score
-                        end
-                    end
+        for _,v in ipairs(ui:GetDescendants()) do
+            if v:IsA("GuiButton") and v.Visible and isShown(v) and buttonLabel(v)=="swap" then
+                local score=v.Parent and rowBuffScore(v.Parent) or math.huge
+                if not bestBtn or score<bestScore then
+                    bestBtn,bestScore=v,score
                 end
             end
         end
@@ -7260,18 +7258,14 @@ do
     end
     local function handleCatchPopup()
         if handleSwapPopup() then return true end
+        local ui=playerGui:FindFirstChild("FishingUI")
+        if not ui or not ui.Enabled then return false end
         local releaseBtn,keepBtn
-        for _,guiObj in ipairs(playerGui:GetChildren()) do
-            if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
-                local rBtn,kBtn
-                for _,v in ipairs(guiObj:GetDescendants()) do
-                    if v:IsA("GuiButton") and v.Visible and isShown(v) then
-                        local t=buttonLabel(v)
-                        if t=="release" then rBtn=v
-                        elseif t=="keep" then kBtn=v end
-                    end
-                end
-                if rBtn and kBtn then releaseBtn,keepBtn=rBtn,kBtn break end
+        for _,v in ipairs(ui:GetDescendants()) do
+            if v:IsA("GuiButton") and v.Visible and isShown(v) then
+                local t=buttonLabel(v)
+                if t=="release" then releaseBtn=v
+                elseif t=="keep" then keepBtn=v end
             end
         end
         if releaseBtn and keepBtn then
