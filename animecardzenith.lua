@@ -7150,14 +7150,20 @@ do
         end
         if typeof(getconnections)=="function" then
             local okClick=false
-            for _,sig in ipairs({btn.Activated,btn.MouseButton1Click}) do
+            for _,sig in ipairs({btn.Activated,btn.MouseButton1Click,btn.MouseButton1Down,btn.InputBegan}) do
                 for _,c in ipairs(getconnections(sig)) do
-                    if pcall(c.Function) then okClick=true end
+                    if pcall(c.Function,{UserInputType=Enum.UserInputType.MouseButton1,UserInputState=Enum.UserInputState.Begin}) then okClick=true end
                 end
             end
             if okClick then return true end
         end
-        return false
+        local p=btn.AbsolutePosition+btn.AbsoluteSize*.5
+        local inset=game:GetService("GuiService"):GetGuiInset()
+        local sg=btn:FindFirstAncestorWhichIsA("ScreenGui")
+        if not sg or not sg.IgnoreGuiInset then p=p+inset end
+        pcall(function() vim:SendMouseButtonEvent(p.X,p.Y,0,true,game,0) end)
+        task.delay(.05,function() pcall(function() vim:SendMouseButtonEvent(p.X,p.Y,0,false,game,0) end) end)
+        return true
     end
     local RARITY_RANK={Common=1,Uncommon=2,Rare=3,Epic=4,Legendary=5,Mythic=6,Exotic=7}
     local SIZE_RANK={Tiny=1,Small=2,Average=3,Normal=3,Medium=3,Large=4,Big=4,Huge=5,Giant=5,Colossal=6,Titan=6}
@@ -7192,14 +7198,26 @@ do
         if worstR==99 then return false end
         return newR>worstR or (newR==worstR and newS>worstS)
     end
+    local function buttonLabel(btn)
+        if btn:IsA("TextButton") and (btn.Text or "")~="" then
+            return (btn.Text):lower():gsub("^%s+",""):gsub("%s+$","")
+        end
+        for _,sub in ipairs(btn:GetDescendants()) do
+            if sub:IsA("TextLabel") and (sub.Text or "")~="" then
+                local t=sub.Text:lower():gsub("^%s+",""):gsub("%s+$","")
+                if t=="release" or t=="keep" then return t end
+            end
+        end
+        return ""
+    end
     local function handleCatchPopup()
         local releaseBtn,keepBtn
         for _,guiObj in ipairs(playerGui:GetChildren()) do
             if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
                 local rBtn,kBtn
                 for _,v in ipairs(guiObj:GetDescendants()) do
-                    if v:IsA("TextButton") and v.Visible then
-                        local t=(v.Text or ""):lower():gsub("^%s+",""):gsub("%s+$","")
+                    if v:IsA("GuiButton") and v.Visible then
+                        local t=buttonLabel(v)
                         if t=="release" then rBtn=v
                         elseif t=="keep" then kBtn=v end
                     end
