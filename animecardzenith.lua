@@ -6774,7 +6774,7 @@ do
     panelLabel(pane,"Fishing Island")
     enabled=toggle("Auto Fishing","enabled")
     advance=toggle("Auto Unlock & Move to Next Pier","advance")
-    local keepToggle=toggle("Catch Popup: Keep (OFF = Release)","keepFish")
+    local keepToggle=toggle("Auto Keep Better Buff (OFF = Release)","keepFish")
     info=label(44,"Visit Nyaw to reach Fishing Island.")
     progress=label(50,"Waiting for fishing data.")
     feedback=label(52,"Off")
@@ -7159,21 +7159,60 @@ do
         end
         return false
     end
+    local RARITY_RANK={Common=1,Uncommon=2,Rare=3,Epic=4,Legendary=5,Mythic=6,Exotic=7}
+    local SIZE_RANK={Tiny=1,Small=2,Average=3,Normal=3,Medium=3,Large=4,Big=4,Huge=5,Giant=5,Colossal=6,Titan=6}
+    local function rankText(text)
+        local r,sz=0,0
+        for name,val in pairs(RARITY_RANK) do if text:find(name,1,true) and val>r then r=val end end
+        for name,val in pairs(SIZE_RANK) do if text:find(name,1,true) and val>sz then sz=val end end
+        return r,sz
+    end
+    local function shouldKeepPopup(popup)
+        if not options.keepFish then return false end
+        local upgs=state and type(state.Upgrades)=="table" and state.Upgrades or {}
+        local tankMax=2+(tonumber(upgs.Tank) or 0)
+        local tank=state and type(state.Tank)=="table" and state.Tank or {}
+        if #tank<tankMax then return true end
+        local newR,newS=0,0
+        for _,v in ipairs(popup:GetDescendants()) do
+            if v:IsA("TextLabel") and v.Visible and v.Text~="" then
+                local r,sz=rankText(v.Text)
+                if r>newR then newR=r end
+                if sz>newS then newS=sz end
+            end
+        end
+        local worstR,worstS=99,99
+        for _,fishEntry in ipairs(tank) do
+            if type(fishEntry)=="table" then
+                local fr=RARITY_RANK[fishEntry.Rarity or fishEntry.rarity] or 0
+                local fs=SIZE_RANK[fishEntry.Size or fishEntry.Class or fishEntry.size] or 0
+                if fr<worstR or (fr==worstR and fs<worstS) then worstR,worstS=fr,fs end
+            end
+        end
+        if worstR==99 then return false end
+        return newR>worstR or (newR==worstR and newS>worstS)
+    end
     local function handleCatchPopup()
-        local ui=playerGui:FindFirstChild("FishingUI")
-        if not ui or not ui.Enabled then return false end
         local releaseBtn,keepBtn
-        for _,v in ipairs(ui:GetDescendants()) do
-            if v:IsA("TextButton") and v.Visible then
-                local t=(v.Text or ""):lower()
-                if t=="release" or t:find("release",1,true) then releaseBtn=v
-                elseif t=="keep" or t:find("keep",1,true) then keepBtn=v end
+        for _,guiObj in ipairs(playerGui:GetChildren()) do
+            if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
+                local rBtn,kBtn
+                for _,v in ipairs(guiObj:GetDescendants()) do
+                    if v:IsA("TextButton") and v.Visible then
+                        local t=(v.Text or ""):lower():gsub("^%s+",""):gsub("%s+$","")
+                        if t=="release" then rBtn=v
+                        elseif t=="keep" then kBtn=v end
+                    end
+                end
+                if rBtn and kBtn then releaseBtn,keepBtn=rBtn,kBtn break end
             end
         end
         if releaseBtn and keepBtn then
-            local target=options.keepFish and keepBtn or releaseBtn
+            local popup=releaseBtn.Parent
+            local keep=shouldKeepPopup(popup)
+            local target=keep and keepBtn or releaseBtn
             if clickButton(target) then
-                feedback.Text=options.keepFish and "Auto Kept fish." or "Auto Released fish."
+                feedback.Text=keep and "Auto Kept (better buff)." or "Auto Released fish."
                 nextCast=os.clock()+1.5
                 nextRead=0
                 return true
