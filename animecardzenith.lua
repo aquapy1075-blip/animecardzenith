@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 90 then
+if old and old:GetAttribute("BuildVersion") == 91 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -319,7 +319,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 90)
+gui:SetAttribute("BuildVersion", 91)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -642,7 +642,21 @@ local weatherPane=scrollPage("Weather")
 manager.ui.guildPane=scrollPage("Guild")
 manager.ui.traitPane=scrollPage("Traits")
 manager.ui.fishingPane=scrollPage("Fishing")
-manager.fishing={enabled=false,advance=false}
+manager.fishingRarities={"Common","Uncommon","Rare","Epic","Legendary","Mythic","Exotic"}
+function manager.normalizeFishingRarities(raw)
+    if type(raw)~="table" then return {Mythic=true,Exotic=true} end
+    local selected={}
+    for _,name in ipairs(manager.fishingRarities) do
+        if raw[name]==true then selected[name]=true end
+    end
+    for _,name in ipairs(raw) do
+        for _,known in ipairs(manager.fishingRarities) do
+            if name==known then selected[known]=true break end
+        end
+    end
+    return selected
+end
+manager.fishing={enabled=false,advance=false,keepFish=false,keepRarities={Mythic=true,Exotic=true}}
 local infinitePane=scrollPage("Infinite")
 local appearancePane = scrollPage("Appearance")
 
@@ -2834,7 +2848,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2881,6 +2895,8 @@ do
         local fishing=type(raw.misc)=="table" and raw.misc.fishing
         manager.fishing.enabled=type(fishing)=="table" and fishing.enabled==true
         manager.fishing.advance=type(fishing)=="table" and fishing.advance==true
+        manager.fishing.keepFish=type(fishing)=="table" and fishing.keepFish==true
+        manager.fishing.keepRarities=manager.normalizeFishingRarities(type(fishing)=="table" and fishing.keepRarities or nil)
         if manager.refreshFishing then manager.refreshFishing() end
         if manager.refreshYamato then manager.refreshYamato() end
         manager.autoGateway=type(raw.misc)=="table" and raw.misc.autoGateway==true
@@ -6784,6 +6800,19 @@ end
     enabled=toggle("Auto Fishing","enabled")
     advance=toggle("Auto Unlock & Move to Next Pier","advance")
     local keepToggle=toggle("Auto Keep Better Buff (OFF = Release)","keepFish")
+    local rarityRow=panelRow(pane,46)
+    text(rarityRow,"Keep rarities (multi)",UDim2.fromOffset(10,0),UDim2.new(1,-250,1,0),13)
+    local rarityButton=button(rarityRow,"Mythic, Exotic",UDim2.new(1,-240,0,7),UDim2.fromOffset(230,32))
+    rarityButton.Name="FishingKeepRaritySelector" dropdownChevron(rarityButton)
+    rarityButton.Activated:Connect(function()
+        local choices={}
+        for _,name in ipairs(manager.fishingRarities) do choices[#choices+1]={Id=name,Label=name} end
+        manager.openChoice("Keep fish rarities",choices,function() return options.keepRarities end,function(values)
+            options.keepRarities=manager.normalizeFishingRarities(values)
+            manager.refreshFishing() remember()
+        end,rarityButton,"FishingKeepRarity_",true)
+    end)
+    label(42,"Only selected rarities can be kept. No selection = release all. Better-buff comparison still applies.")
     info=label(44,"Visit Nyaw to reach Fishing Island.")
     progress=label(50,"Waiting for fishing data.")
     feedback=label(52,"Off")
@@ -6806,6 +6835,11 @@ end
         for i,b in ipairs(data.BAITS) do baitRows[i]=label(34,b.Name.." | "..tostring(b.Price).." Shells · "..tostring(b.Text or "")) end
     end
     manager.refreshFishing=function()
+        local names={}
+        for _,name in ipairs(manager.fishingRarities) do
+            if options.keepRarities[name] then names[#names+1]=name end
+        end
+        rarityButton.Text=#names>0 and table.concat(names,", ") or "None (release all)"
         for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance,[keepToggle]=options.keepFish}) do
             b.Text=on and "ON" or "OFF"
             b.BackgroundColor3=on and C.selected or C.field
@@ -7182,7 +7216,7 @@ end
         local upgs=type(state.Upgrades)=="table" and state.Upgrades or {}
         local tankMax=data.upgrade(upgs,"Tank")
         local tank=type(state.Tank)=="table" and state.Tank or {}
-        local newScore
+        local newScore,newRarity
         -- The catch card does not display its buff. Its Keep listener captures
         -- the actual pending fish and numeric size; ask FishingData to value it.
         if typeof(getconnections)=="function" and debug and type(debug.getupvalues)=="function" then
@@ -7192,6 +7226,7 @@ end
                     if okUp then
                         for _,pending in pairs(values) do
                             if type(pending)=="table" and type(pending.fish)=="table" and type(pending.size)=="number" then
+                                newRarity=pending.fish.Rarity
                                 local txt=data.buffText(pending.fish,pending.size)
                                 newScore=txt and buffScore(txt) or 0
                             end
@@ -7200,6 +7235,7 @@ end
                 end
             end
         end
+        if not newRarity or options.keepRarities[newRarity]~=true then return false end
         for _,v in ipairs(popup:GetDescendants()) do
             if v:IsA("TextLabel") and v.Visible then
                 local score=buffScore(v.Text)
