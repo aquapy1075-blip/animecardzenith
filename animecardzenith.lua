@@ -6774,6 +6774,7 @@ do
     panelLabel(pane,"Fishing Island")
     enabled=toggle("Auto Fishing","enabled")
     advance=toggle("Auto Unlock & Move to Next Pier","advance")
+    local keepToggle=toggle("Catch Popup: Keep (OFF = Release)","keepFish")
     info=label(44,"Visit Nyaw to reach Fishing Island.")
     progress=label(50,"Waiting for fishing data.")
     feedback=label(52,"Off")
@@ -6796,7 +6797,7 @@ do
         for i,b in ipairs(data.BAITS) do baitRows[i]=label(34,b.Name.." | "..tostring(b.Price).." Shells · "..tostring(b.Text or "")) end
     end
     manager.refreshFishing=function()
-        for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance}) do
+        for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance,[keepToggle]=options.keepFish}) do
             b.Text=on and "ON" or "OFF"
             b.BackgroundColor3=on and C.selected or C.field
             b:SetAttribute("ToggleState",on)
@@ -7141,6 +7142,45 @@ do
         end
         return false
     end
+    local function clickButton(btn)
+        if not btn or not btn.Parent then return false end
+        if typeof(firesignal)=="function" then
+            if pcall(firesignal,btn.Activated) then return true end
+            if pcall(firesignal,btn.MouseButton1Click) then return true end
+        end
+        if typeof(getconnections)=="function" then
+            local okClick=false
+            for _,sig in ipairs({btn.Activated,btn.MouseButton1Click}) do
+                for _,c in ipairs(getconnections(sig)) do
+                    if pcall(c.Function) then okClick=true end
+                end
+            end
+            if okClick then return true end
+        end
+        return false
+    end
+    local function handleCatchPopup()
+        local ui=playerGui:FindFirstChild("FishingUI")
+        if not ui or not ui.Enabled then return false end
+        local releaseBtn,keepBtn
+        for _,v in ipairs(ui:GetDescendants()) do
+            if v:IsA("TextButton") and v.Visible then
+                local t=(v.Text or ""):lower()
+                if t=="release" or t:find("release",1,true) then releaseBtn=v
+                elseif t=="keep" or t:find("keep",1,true) then keepBtn=v end
+            end
+        end
+        if releaseBtn and keepBtn then
+            local target=options.keepFish and keepBtn or releaseBtn
+            if clickButton(target) then
+                feedback.Text=options.keepFish and "Auto Kept fish." or "Auto Released fish."
+                nextCast=os.clock()+1.5
+                nextRead=0
+                return true
+            end
+        end
+        return false
+    end
     local function pulse()
         if not request or not areas then feedback.Text="Fishing data unavailable." return end
         if route() then return end
@@ -7151,6 +7191,7 @@ do
             return
         end
         if not options.enabled and not pane.Visible then return end
+        if options.enabled and handleCatchPopup() then return end
         readState()
         if not options.enabled or not state then return end
         local ui=playerGui:FindFirstChild("FishingUI")
