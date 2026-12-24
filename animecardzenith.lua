@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V93", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V94", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -7236,6 +7236,7 @@ do
         end
         return score or fallbackSize or math.huge
     end
+    local justSwappedUntil=0
     local function handleSwapPopup()
         local ui=playerGui:FindFirstChild("FishingUI")
         if not ui or not ui.Enabled then return false end
@@ -7249,7 +7250,8 @@ do
             end
         end
         if bestBtn and clickButton(bestBtn) then
-            feedback.Text="Auto Swapped weakest fish in tank."
+            justSwappedUntil=os.clock()+4
+            feedback.Text="Auto Swapped weakest fish. Waiting to Release..."
             nextCast=os.clock()+1.5
             nextRead=0
             return true
@@ -7266,6 +7268,15 @@ do
                 local t=buttonLabel(v)
                 if t=="release" then releaseBtn=v
                 elseif t=="keep" then keepBtn=v end
+            end
+        end
+        if releaseBtn and os.clock()<justSwappedUntil then
+            if clickButton(releaseBtn) then
+                justSwappedUntil=0
+                feedback.Text="Auto Released swapped-out fish."
+                nextCast=os.clock()+1.5
+                nextRead=0
+                return true
             end
         end
         if releaseBtn and keepBtn then
