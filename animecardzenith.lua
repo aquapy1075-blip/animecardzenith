@@ -6804,8 +6804,33 @@ do
         local n,m=counts(s,top)
         local nextArea=areas[top+1]
         local req=nextArea and nextArea.Unlock
+        local ms=type(s.Milestone)=="table" and s.Milestone or {}
+        local function reqMet(r)
+            if not r then return false end
+            if data.milestoneMet then
+                local okMet,met=pcall(data.milestoneMet,ms,r)
+                if okMet then return met==true end
+            end
+            for key,need in pairs(r) do
+                local have=tonumber(ms[key]) or (key=="Shells" and tonumber(s.Shells) or 0)
+                if have<need then return false end
+            end
+            return true
+        end
+        local function reqText(r)
+            local order={"Fish","Rare","Epic","Legendary","Mythic","Exotic","Shells"}
+            local parts={}
+            for _,key in ipairs(order) do
+                local need=r[key]
+                if need then
+                    local have=tonumber(ms[key]) or (key=="Shells" and tonumber(s.Shells) or 0)
+                    parts[#parts+1]=key.." "..have.."/"..need
+                end
+            end
+            return table.concat(parts," · ")
+        end
         info.Text=(areas[i] or areas[top]).Name.." | Energy: "..tostring(player:GetAttribute("FishingEnergy") or "?").." | Total: "..tostring(s.Total or 0)
-        progress.Text=req and (areas[top].Name.." → "..nextArea.Name.." | "..n.."/"..req.Catches.." catches · "..m.."/"..req.Species.." species") or "All fishing areas unlocked."
+        progress.Text=req and (areas[top].Name.." → "..nextArea.Name.." | "..reqText(req)) or "All fishing areas unlocked."
         local upgs=type(s.Upgrades)=="table" and s.Upgrades or {}
         local tankMax=2+(tonumber(upgs.Tank) or 0)
         local tankCount=type(s.Tank)=="table" and #s.Tank or 0
@@ -6827,7 +6852,7 @@ do
         end
         if not options.enabled or not options.advance or manager.enteringGate or player:GetAttribute("InGateway") then return end
         if i<top then goal=top elseif goal and goal<=i then goal=nil end
-        if req and n>=req.Catches and m>=req.Species and os.clock()>=nextUnlock then
+        if req and reqMet(req) and os.clock()>=nextUnlock then
             nextUnlock=os.clock()+15
             local r=request:InvokeServer("Unlock",top+1)
             if not alive then return end
