@@ -656,7 +656,7 @@ function manager.normalizeFishingRarities(raw)
     end
     return selected
 end
-manager.fishing={enabled=false,advance=false,keepFish=false,keepRarities={Mythic=true,Exotic=true}}
+manager.fishing={enabled=false,advance=false,autoUpgrade=false,upgradeChoices={Reeling=true},keepFish=false,keepRarities={Mythic=true,Exotic=true}}
 local infinitePane=scrollPage("Infinite")
 local appearancePane = scrollPage("Appearance")
 
@@ -828,6 +828,13 @@ do
         if gui.Parent then manager.ui.npcStatus.Text=ok and msg or "Christmas travel failed." end
     end)
 end
+actions(miscPane,{{"RETURN LOBBY",function()
+    if manager.returnFishingLobby and player:GetAttribute("OnFishingIsland") then
+        manager.returnFishingLobby()
+    elseif player.Character then
+        player.Character:PivotTo(CFrame.new(-29997,46,30889))
+    end
+end}})
 manager.ui.npcStatus=text(panelRow(miscPane,46),"Click Refresh to find NPC services.",UDim2.fromOffset(10,0),UDim2.new(1,-20,1,0),13)
 do
     local row=panelRow(miscPane,44)
@@ -2848,7 +2855,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2895,6 +2902,8 @@ do
         local fishing=type(raw.misc)=="table" and raw.misc.fishing
         manager.fishing.enabled=type(fishing)=="table" and fishing.enabled==true
         manager.fishing.advance=type(fishing)=="table" and fishing.advance==true
+        manager.fishing.autoUpgrade=type(fishing)=="table" and fishing.autoUpgrade==true
+        manager.fishing.upgradeChoices=type(fishing)=="table" and type(fishing.upgradeChoices)=="table" and fishing.upgradeChoices or {Reeling=true}
         manager.fishing.keepFish=type(fishing)=="table" and fishing.keepFish==true
         manager.fishing.keepRarities=manager.normalizeFishingRarities(type(fishing)=="table" and fishing.keepRarities or nil)
         if manager.refreshFishing then manager.refreshFishing() end
@@ -6799,6 +6808,21 @@ end
     panelLabel(pane,"Fishing Island")
     enabled=toggle("Auto Fishing","enabled")
     advance=toggle("Auto Unlock & Move to Next Pier","advance")
+    local upgradeToggle=toggle("Auto Upgrade (spends Shells)","autoUpgrade")
+    local upgradeSelector=button(panelRow(pane,44),"Choose upgrades",UDim2.fromOffset(6,6),UDim2.new(1,-12,0,32))
+    upgradeSelector.Activated:Connect(function()
+        local choices={}
+        for _,u in ipairs(data.UPGRADES or {}) do
+            choices[#choices+1]={Id=u.Id,Label=u.Name}
+        end
+        manager.openChoice("Auto Upgrade",choices,function() return options.upgradeChoices end,function(values)
+            options.upgradeChoices=values
+            remember()
+        end,upgradeSelector,"FishingUpgrade_",true)
+    end)
+    actions(pane,{{"RETURN LOBBY",function()
+        if manager.returnFishingLobby then manager.returnFishingLobby() end
+    end}})
     local keepToggle=toggle("Auto Keep Better Buff (OFF = Release)","keepFish")
     local rarityRow=panelRow(pane,46)
     text(rarityRow,"Keep rarities (multi)",UDim2.fromOffset(10,0),UDim2.new(1,-250,1,0),13)
@@ -6840,7 +6864,7 @@ end
             if options.keepRarities[name] then names[#names+1]=name end
         end
         rarityButton.Text=#names>0 and table.concat(names,", ") or "None (release all)"
-        for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance,[keepToggle]=options.keepFish}) do
+        for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance,[keepToggle]=options.keepFish,[upgradeToggle]=options.autoUpgrade}) do
             b.Text=on and "ON" or "OFF"
             b.BackgroundColor3=on and C.selected or C.field
             b:SetAttribute("ToggleState",on)
@@ -6990,21 +7014,16 @@ end
         held=true
     end
     local function moveToPier(root,index)
-        local island=workspace:FindFirstChild("FishingIsland")
-        local docks=island and island:FindFirstChild("Docks")
-        local pier=docks and docks:FindFirstChild("Pier_Area"..index.."_South")
-        local best
-        if pier then
-            for _,part in ipairs(pier:GetDescendants()) do
-                if part:IsA("BasePart") and part.Name=="Plank" and (not best or part.Position.Z<best.Position.Z) then best=part end
-            end
+        if reading or not areas[index] then return end
+        nextCast=os.clock()+4
+        local result=request:InvokeServer("Travel",index)
+        if not alive then return end
+        state=nil nextRead=0
+        if result and result.ok then
+            feedback.Text="Travel requested: "..areas[index].Name
+        else
+            feedback.Text=tostring(type(result)=="table" and result.err or "Travel unconfirmed; checking state.")
         end
-        if not best then feedback.Text="Waiting for the next pier to load." return end
-        local p=best.Position+Vector3.new(0,3.5,0)
-        root.AssemblyLinearVelocity=Vector3.zero
-        root.Parent:PivotTo(CFrame.lookAt(p,p+Vector3.new(0,0,-1)))
-        nextRead=os.clock()+2 nextCast=os.clock()+4
-        feedback.Text="Moving to "..areas[index].Name
     end
     local params=RaycastParams.new()
     params.FilterType=Enum.RaycastFilterType.Include
@@ -7115,6 +7134,13 @@ end
                 if char:FindFirstChild("Fishing Rod") then
                     task.spawn(function() pcall(function() request:InvokeServer("Rod",false) end) end)
                 end
+                if not toIsland then
+                    local result=request:InvokeServer("Travel",1)
+                    if type(result)=="table" and result.ok==false then
+                        error(result.err or "Cannot return to island 1")
+                    end
+                    task.wait(1)
+                end
                 local location=toIsland and Vector3.new(-30167.352,56.249,29704.572) or Vector3.new(-31340,45.899,25014)
                 for i=1,35 do
                     if not alive or player.Character~=char or travel~=token then return end
@@ -7156,6 +7182,13 @@ end
                 if toIsland then pausedUntil=os.clock()+30 else nextTravel=os.clock()+5 end
             end
         end)
+    end
+    manager.returnFishingLobby=function()
+        options.enabled=false
+        reset()
+        manager.refreshFishing()
+        remember()
+        ferry(false)
     end
     manager.leaveFishingForGateway=function()
         if not travel and player:GetAttribute("OnFishingIsland") then
@@ -7358,6 +7391,25 @@ end
         end
         return false
     end
+    local nextUpgrade=0
+    local function buyUpgrade()
+        if not options.autoUpgrade or not state or reading or os.clock()<nextUpgrade then return false end
+        nextUpgrade=os.clock()+5
+        local levels=type(state.Upgrades)=="table" and state.Upgrades or {}
+        for _,u in ipairs(data.UPGRADES or {}) do
+            local level=tonumber(levels[u.Id]) or 0
+            if options.upgradeChoices[u.Id] and level<(tonumber(u.Max) or 0) then
+                local priced,price=pcall(function() return data.upgradePrice(u,level) end)
+                if priced and type(price)=="number" and price<=(tonumber(state.Shells) or 0) then
+                    local result=request:InvokeServer("BuyUpgrade",u.Id)
+                    state=nil nextRead=0
+                    feedback.Text=type(result)=="table" and result.ok==false and tostring(result.err or "Upgrade failed") or "Checking upgrade: "..u.Name
+                    return true
+                end
+            end
+        end
+        return false
+    end
     local function pulse()
         restoreIdentity()
         if not request or not areas then feedback.Text="Fishing data unavailable." return end
@@ -7368,10 +7420,11 @@ end
             if options.enabled then feedback.Text="Waiting for Fishing Island." end
             return
         end
-        if not options.enabled and not pane.Visible then return end
+        if not options.enabled and not options.autoUpgrade and not pane.Visible then return end
         readState()
         if options.enabled and handleCatchPopup() then return end
-        if not options.enabled or not state then return end
+        if not state then return end
+        if not options.enabled then buyUpgrade() return end
         local ui=playerGui:FindFirstChild("FishingUI")
         local char=player.Character
         local root=char and char:FindFirstChild("HumanoidRootPart")
@@ -7379,6 +7432,7 @@ end
         if track.Visible then feedback.Text="Reeling in..." return end
         if workspace:FindFirstChild("Bobber") then feedback.Text="Waiting for a bite..." return end
         if os.clock()<nextCast or reading then return end
+        if buyUpgrade() then return end
         if options.advance and goal then
             local current=tonumber(state.Area) or 1
             local aim=math.min(goal,current+1)
