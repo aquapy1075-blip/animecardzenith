@@ -6762,6 +6762,20 @@ do
     panelLabel(pane,"Island progress")
     local rows={}
     if areas then for i,area in ipairs(areas) do rows[i]=label(44,area.Name) end end
+    panelLabel(pane,"Gear & Tank")
+    local shellsLabel=label(36,"Shells: ? | Tank: ?")
+    local rodRows={}
+    if ok and data.RODS then
+        for i,rod in ipairs(data.RODS) do rodRows[i]=label(34,rod.Name.." | "..tostring(rod.Price).." Shells") end
+    end
+    local upgRows={}
+    if ok and data.UPGRADES then
+        for i,u in ipairs(data.UPGRADES) do upgRows[i]=label(34,u.Name) end
+    end
+    local baitRows={}
+    if ok and data.BAITS then
+        for i,b in ipairs(data.BAITS) do baitRows[i]=label(34,b.Name.." | "..tostring(b.Price).." Shells · "..tostring(b.Text or "")) end
+    end
     manager.refreshFishing=function()
         for b,on in pairs({[enabled]=options.enabled,[advance]=options.advance}) do
             b.Text=on and "ON" or "OFF"
@@ -6792,6 +6806,25 @@ do
         local req=nextArea and nextArea.Unlock
         info.Text=(areas[i] or areas[top]).Name.." | Energy: "..tostring(player:GetAttribute("FishingEnergy") or "?").." | Total: "..tostring(s.Total or 0)
         progress.Text=req and (areas[top].Name.." → "..nextArea.Name.." | "..n.."/"..req.Catches.." catches · "..m.."/"..req.Species.." species") or "All fishing areas unlocked."
+        local upgs=type(s.Upgrades)=="table" and s.Upgrades or {}
+        local tankMax=2+(tonumber(upgs.Tank) or 0)
+        local tankCount=type(s.Tank)=="table" and #s.Tank or 0
+        shellsLabel.Text="Shells: "..tostring(s.Shells or 0).." | Tank: "..tankCount.."/"..tankMax.." (max "..tostring(data.TANK_MAX or 8)..")"
+        local owned=type(s.Rods)=="table" and s.Rods or {}
+        for k,rod in ipairs(data.RODS or {}) do
+            if rodRows[k] then
+                local st=(tonumber(s.Rod)==k and "EQUIPPED") or (owned[tostring(k)] and "Owned") or (tostring(rod.Price).." Shells")
+                rodRows[k].Text=rod.Name.." | "..st
+            end
+        end
+        for k,u in ipairs(data.UPGRADES or {}) do
+            if upgRows[k] then
+                local lv=tonumber(upgs[u.Id]) or 0
+                local pOk,price=pcall(function() return data.upgradePrice and data.upgradePrice(u,lv) end)
+                local cost=(lv>=(u.Max or 0)) and "MAX" or ((pOk and price and tostring(price).." Shells") or (tostring(u.Price).." Shells"))
+                upgRows[k].Text=u.Name.." ("..lv.."/"..tostring(u.Max or "?")..") | "..cost
+            end
+        end
         if not options.enabled or not options.advance or manager.enteringGate or player:GetAttribute("InGateway") then return end
         if i<top then goal=top elseif goal and goal<=i then goal=nil end
         if req and n>=req.Catches and m>=req.Species and os.clock()>=nextUnlock then
