@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V91", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V92", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -7205,7 +7205,7 @@ do
         for _,sub in ipairs(btn:GetDescendants()) do
             if sub:IsA("TextLabel") and (sub.Text or "")~="" then
                 local t=sub.Text:lower():gsub("^%s+",""):gsub("%s+$","")
-                if t=="release" or t=="keep" then return t end
+                if t=="release" or t=="keep" or t=="swap" then return t end
             end
         end
         return ""
@@ -7219,7 +7219,47 @@ do
         end
         return false
     end
+    local function rowBuffScore(row)
+        local score,fallbackSize=nil,nil
+        for _,sub in ipairs(row:GetDescendants()) do
+            if sub:IsA("TextLabel") and sub.Visible and (sub.Text or "")~="" then
+                local txt=sub.Text
+                local num=txt:match("%+(%d+%.?%d*)")
+                if num then
+                    local val=tonumber(num) or 0
+                    if txt:find("%%",1,false) then val=val*20 end
+                    if not score or val<score then score=val end
+                end
+                local sz=txt:match("(%d+%.?%d*)in")
+                if sz then fallbackSize=tonumber(sz) or fallbackSize end
+            end
+        end
+        return score or fallbackSize or math.huge
+    end
+    local function handleSwapPopup()
+        local bestBtn,bestScore=nil,math.huge
+        for _,guiObj in ipairs(playerGui:GetChildren()) do
+            if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
+                for _,v in ipairs(guiObj:GetDescendants()) do
+                    if v:IsA("GuiButton") and v.Visible and isShown(v) and buttonLabel(v)=="swap" then
+                        local score=v.Parent and rowBuffScore(v.Parent) or math.huge
+                        if not bestBtn or score<bestScore then
+                            bestBtn,bestScore=v,score
+                        end
+                    end
+                end
+            end
+        end
+        if bestBtn and clickButton(bestBtn) then
+            feedback.Text="Auto Swapped weakest fish in tank."
+            nextCast=os.clock()+1.5
+            nextRead=0
+            return true
+        end
+        return false
+    end
     local function handleCatchPopup()
+        if handleSwapPopup() then return true end
         local releaseBtn,keepBtn
         for _,guiObj in ipairs(playerGui:GetChildren()) do
             if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
