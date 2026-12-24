@@ -2646,6 +2646,16 @@ manager.eggGroups={
         {Id="Flag2",Label="Ishtar's Flag 2",Kind="Item",Path={"Eastereggs","IshtarFlagTwo"},AnchorPath={"Eastereggs","IshtarFlagTwo","Part"},Position={-38563.28125, 439.38616943359375, 3530.41064453125}},
         {Id="Flag3",Label="Ishtar's Flag 3",Kind="Item",Path={"Eastereggs","IshtarFlagThree"},AnchorPath={"Eastereggs","IshtarFlagThree","Part"},Position={5434.41259765625, -361.85302734375, -19220.216796875}},
     }},
+    {Key="NightCoins",Label="Nightlord Coins",Reward="Unknown",Note="Use Take on each Nightlord Coin after teleporting.",Points={
+        {Id="NightCoin1",Label="Nightlord Coin 1",Kind="Item",Path={"Eastereggs","NightCoin1"},AnchorPath={"Eastereggs","NightCoin1"},Position={-31295.689453125, 36.91000747680664, 24945.52734375}},
+        {Id="NightCoin2",Label="Nightlord Coin 2",Kind="Item",Path={"Eastereggs","NightCoin2"},AnchorPath={"Eastereggs","NightCoin2"},Position={-30963.63671875, 179.0326385498047, 29317.88671875}},
+        {Id="NightCoin3",Label="Nightlord Coin 3",Kind="Item",Path={"Eastereggs","NightCoin3"},AnchorPath={"Eastereggs","NightCoin3"},Position={220.0238494873047, 778.9879760742188, -7054.86376953125}},
+        {Id="NightCoin4",Label="Nightlord Coin 4",Kind="Item",Path={"Eastereggs","NightCoin4"},AnchorPath={"Eastereggs","NightCoin4"},Position={29999.630859375, 0.3114729523658753, -30949.1015625}},
+        {Id="NightCoin5",Label="Nightlord Coin 5",Kind="Item",Path={"Eastereggs","NightCoin5"},AnchorPath={"Eastereggs","NightCoin5"},Position={5098.42041015625, -364.44830322265625, -19163.435546875}},
+        {Id="NightCoin6",Label="Nightlord Coin 6",Kind="Item",Path={"Eastereggs","NightCoin6"},AnchorPath={"Eastereggs","NightCoin6"},Position={-38505.30078125, 476.6841125488281, 3591.16015625}},
+        {Id="NightCoin7",Label="Nightlord Coin 7",Kind="Item",Path={"Eastereggs","NightCoin7"},AnchorPath={"Eastereggs","NightCoin7"},Position={-29593.01171875, 71.61184692382812, 30715.0546875}},
+        {Id="NightCoin8",Label="Nightlord Coin 8",Kind="Item",Path={"Eastereggs","NightCoin8"},AnchorPath={"Eastereggs","NightCoin8"},Position={-31040.212890625, 47.138668060302734, 30636.771484375}},
+    }},
 }
 do
     manager.eggKey="Coins"
