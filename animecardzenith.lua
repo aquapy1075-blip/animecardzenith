@@ -656,6 +656,15 @@ function manager.normalizeFishingRarities(raw)
     end
     return selected
 end
+function manager.normalizeFishingUpgradeChoices(raw)
+    local selected={}
+    if type(raw)~="table" then return {Reeling=true} end
+    for key,value in pairs(raw) do
+        local id=type(key)=="number" and value or (value==true and key)
+        if type(id)=="string" then selected[id]=true end
+    end
+    return selected
+end
 manager.fishing={enabled=false,advance=false,autoUpgrade=false,upgradeChoices={Reeling=true},keepFish=false,keepRarities={Mythic=true,Exotic=true}}
 local infinitePane=scrollPage("Infinite")
 local appearancePane = scrollPage("Appearance")
@@ -2903,7 +2912,7 @@ do
         manager.fishing.enabled=type(fishing)=="table" and fishing.enabled==true
         manager.fishing.advance=type(fishing)=="table" and fishing.advance==true
         manager.fishing.autoUpgrade=type(fishing)=="table" and fishing.autoUpgrade==true
-        manager.fishing.upgradeChoices=type(fishing)=="table" and type(fishing.upgradeChoices)=="table" and fishing.upgradeChoices or {Reeling=true}
+        manager.fishing.upgradeChoices=manager.normalizeFishingUpgradeChoices(type(fishing)=="table" and fishing.upgradeChoices or nil)
         manager.fishing.keepFish=type(fishing)=="table" and fishing.keepFish==true
         manager.fishing.keepRarities=manager.normalizeFishingRarities(type(fishing)=="table" and fishing.keepRarities or nil)
         if manager.refreshFishing then manager.refreshFishing() end
@@ -6741,6 +6750,19 @@ end
     request=request and request:FindFirstChild("Request")
     local ok,data=pcall(function() return require(RS.FishingData) end)
     local areas=ok and data.AREAS
+    local upgrades={}
+    for key,upgrade in pairs(ok and data.UPGRADES or {}) do
+        if type(upgrade)=="table" then
+            local item=table.clone(upgrade)
+            item.Id=item.Id or (type(key)=="string" and key)
+            if type(item.Id)=="string" then
+                item.Name=item.Name or item.Id
+                upgrades[#upgrades+1]=item
+            end
+        end
+    end
+    table.sort(upgrades,function(a,b) return a.Id<b.Id end)
+
     local vim=game:GetService("VirtualInputManager")
     local touchId=69412
     local held,hold,track,fish,zone,oldVisible,tx,ty
@@ -6812,11 +6834,12 @@ end
     local upgradeSelector=button(panelRow(pane,44),"Choose upgrades",UDim2.fromOffset(6,6),UDim2.new(1,-12,0,32))
     upgradeSelector.Activated:Connect(function()
         local choices={}
-        for _,u in ipairs(data.UPGRADES or {}) do
+        for _,u in ipairs(upgrades) do
             choices[#choices+1]={Id=u.Id,Label=u.Name}
         end
         manager.openChoice("Auto Upgrade",choices,function() return options.upgradeChoices end,function(values)
-            options.upgradeChoices=values
+            options.upgradeChoices=manager.normalizeFishingUpgradeChoices(values)
+            manager.refreshFishing()
             remember()
         end,upgradeSelector,"FishingUpgrade_",true)
     end)
@@ -6851,14 +6874,20 @@ end
         for i,rod in ipairs(data.RODS) do rodRows[i]=label(34,rod.Name.." | "..tostring(rod.Price).." Shells") end
     end
     local upgRows={}
-    if ok and data.UPGRADES then
-        for i,u in ipairs(data.UPGRADES) do upgRows[i]=label(34,u.Name) end
+    if ok then
+        for i,u in ipairs(upgrades) do upgRows[i]=label(34,u.Name) end
     end
     local baitRows={}
     if ok and data.BAITS then
         for i,b in ipairs(data.BAITS) do baitRows[i]=label(34,b.Name.." | "..tostring(b.Price).." Shells · "..tostring(b.Text or "")) end
     end
     manager.refreshFishing=function()
+        options.upgradeChoices=manager.normalizeFishingUpgradeChoices(options.upgradeChoices)
+        local selectedUpgrades={}
+        for _,upgrade in ipairs(upgrades) do
+            if options.upgradeChoices[upgrade.Id] then selectedUpgrades[#selectedUpgrades+1]=upgrade.Name end
+        end
+        upgradeSelector.Text=#selectedUpgrades>0 and table.concat(selectedUpgrades,", ") or "No upgrades selected"
         local names={}
         for _,name in ipairs(manager.fishingRarities) do
             if options.keepRarities[name] then names[#names+1]=name end
@@ -6932,7 +6961,7 @@ end
                 rodRows[k].Text=rod.Name.." | "..st
             end
         end
-        for k,u in ipairs(data.UPGRADES or {}) do
+        for k,u in ipairs(upgrades) do
             if upgRows[k] then
                 local lv=tonumber(upgs[u.Id]) or 0
                 local pOk,price=pcall(function() return data.upgradePrice and data.upgradePrice(u,lv) end)
@@ -7077,8 +7106,16 @@ end
         energyLine.Text=msg
         if manager.ui.raidEnergy then manager.ui.raidEnergy.Text=msg end
     end
-    if ask and answer then
-        local connection=ask.OnClientEvent:Connect(function(packet)
+    local travelConnection,boundAsk
+    local function bindTravelRemotes()
+        travelFolder=RS:FindFirstChild("FishingTravel")
+        ask=travelFolder and travelFolder:FindFirstChild("Ask")
+        answer=travelFolder and travelFolder:FindFirstChild("Answer")
+        if not ask or not answer then return false end
+        if boundAsk==ask then return true end
+        if travelConnection then travelConnection:Disconnect() end
+        boundAsk=ask
+        travelConnection=ask.OnClientEvent:Connect(function(packet)
             local token=travel
             if not alive or not token or not token.prompted or token.sent or type(packet)~="table" or not packet.Dest then return end
             if token.toIsland and (gateFirst() or not wantsFish()) then return end
@@ -7088,40 +7125,30 @@ end
             local dialog=playerGui:FindFirstChild("FishingTravelUI")
             if dialog then dialog.Enabled=false end
         end)
-        gui.Destroying:Connect(function() connection:Disconnect() end)
+        return true
     end
+    gui.Destroying:Connect(function()
+        if travelConnection then travelConnection:Disconnect() end
+    end)
+    bindTravelRemotes()
     local function waitForPier(char,root)
-        local start=os.clock()
-        local origin=Vector3.new(-31263.37,38,24932.35)
-        local ray=RaycastParams.new()
-        ray.FilterType=Enum.RaycastFilterType.Exclude
-        ray.FilterDescendantsInstances={char}
-        ray.RespectCanCollide=true
-        local stable
-        while alive and player.Character==char and os.clock()-start<8 do
-            if not player:GetAttribute("OnFishingIsland") or player:GetAttribute("InGateway") then return false end
-            if (root.Position-Vector3.new(-31330,root.Position.Y,25000)).Magnitude<180 then
-                local hit=workspace:Raycast(origin+Vector3.new(0,6,0),Vector3.new(0,-15,0),ray)
-                local floor=hit and hit.Material~=Enum.Material.Water and hit.Position.Y>=30 and hit.Position
-                local target=floor and floor+Vector3.new(0,3.3,0) or origin
-                if (root.Position-target).Magnitude>2 or root.AssemblyLinearVelocity.Y< -8 then
-                    root.AssemblyLinearVelocity=Vector3.zero
-                    char:PivotTo(CFrame.lookAt(target,target+Vector3.new(0,0,-1)))
-                end
-                if floor then
-                    stable=stable or os.clock()
-                    if os.clock()-stable>.45 then return true end
-                else stable=nil end
+        local deadline=os.clock()+8
+        repeat
+            if not alive or player.Character~=char or not root.Parent then return false end
+            if player:GetAttribute("InGateway") then return false end
+            if player:GetAttribute("OnFishingIsland") then
+                local result=request:InvokeServer("Travel",1)
+                return not (type(result)=="table" and result.ok==false)
             end
-            task.wait(.05)
-        end
+            task.wait(.2)
+        until os.clock()>=deadline
         return false
     end
     local function ferry(toIsland)
         if travel or os.clock()<nextTravel then return end
         local char=player.Character
         local root=char and char:FindFirstChild("HumanoidRootPart")
-        if not root or not ask or not answer or type(fireproximityprompt)~="function" then
+        if not root or not bindTravelRemotes() or type(fireproximityprompt)~="function" then
             feedback.Text="Fishing travel unavailable. Use Nyaw or the return post."
             if toIsland then pausedUntil=os.clock()+30 end
             return
@@ -7129,7 +7156,7 @@ end
         local token={toIsland=toIsland}
         travel=token
         task.spawn(function()
-            local ok=pcall(function()
+            local ok,travelError=pcall(function()
                 reset()
                 if char:FindFirstChild("Fishing Rod") then
                     task.spawn(function() pcall(function() request:InvokeServer("Rod",false) end) end)
@@ -7142,7 +7169,8 @@ end
                     task.wait(1)
                 end
                 local location=toIsland and Vector3.new(-30167.352,56.249,29704.572) or Vector3.new(-31340,45.899,25014)
-                for i=1,35 do
+                local deadline=os.clock()+15
+                while os.clock()<deadline do
                     if not alive or player.Character~=char or travel~=token then return end
                     if (player:GetAttribute("OnFishingIsland")==true)==toIsland then
                         if toIsland then
@@ -7152,16 +7180,44 @@ end
                         return
                     end
                     if toIsland and (gateFirst() or not wantsFish()) then return end
-                    local host=workspace:FindFirstChild(toIsland and "FishingNyaw" or "FishingIsland")
+                    local host=workspace:FindFirstChild(toIsland and "FishingNyaw" or "FishingIsland",true)
                     if host and not toIsland then host=host:FindFirstChild("ReturnPost",true) end
-                    local prompt=host and host:FindFirstChild("FishingTravel",true)
+                    local prompt=host and (host:FindFirstChild("FishingTravel",true) or host:FindFirstChildWhichIsA("ProximityPrompt",true))
+                    if prompt and not prompt:IsA("ProximityPrompt") then
+                        prompt=prompt:FindFirstChildWhichIsA("ProximityPrompt",true)
+                    end
                     local part=prompt and prompt.Parent
-                    local p=part and part:IsA("BasePart") and part.Position or location
-                    if not token.prompted and (root.Position-p).Magnitude>6 then
-                        manager.moveToPoint({p.X,p.Y,p.Z+3})
-                    elseif prompt and prompt.Enabled and not token.prompted and (root.Position-p).Magnitude<=prompt.MaxActivationDistance then
-                        token.prompted=true
-                        fireproximityprompt(prompt)
+                    local p=part and part:IsA("Attachment") and part.WorldPosition
+                        or part and part:IsA("BasePart") and part.Position
+                        or location
+                    if not prompt then
+                        feedback.Text="Waiting for fishing travel prompt to load..."
+                        if (root.Position-p).Magnitude>12 then
+                            manager.moveToPoint({p.X+4,p.Y-3,p.Z})
+                        end
+                    elseif prompt.Enabled then
+                        local radius=math.max(.5,prompt.MaxActivationDistance*.75)
+                        if (root.Position-p).Magnitude>radius then
+                            local target=p+Vector3.new(math.min(2,radius*.5),0,0)
+                            local ray=RaycastParams.new()
+                            ray.FilterType=Enum.RaycastFilterType.Exclude
+                            ray.FilterDescendantsInstances={char,host}
+                            ray.RespectCanCollide=true
+                            local ground=workspace:Raycast(target+Vector3.new(0,6,0),Vector3.new(0,-24,0),ray)
+                            local hum=char:FindFirstChildOfClass("Humanoid")
+                            if ground then
+                                local grounded=Vector3.new(target.X,ground.Position.Y+(hum and hum.HipHeight or 2)+root.Size.Y/2,target.Z)
+                                if (grounded-p).Magnitude<=radius then target=grounded end
+                            end
+                            root.AssemblyLinearVelocity=Vector3.zero
+                            char:PivotTo(CFrame.new(target))
+                        elseif not token.lastPrompt or os.clock()-token.lastPrompt>=3 then
+                            token.lastPrompt=os.clock()
+                            token.prompted=true
+                            token.sent=false
+                            feedback.Text=toIsland and "Confirming travel with Nyaw..." or "Confirming return to lobby..."
+                            fireproximityprompt(prompt,prompt.HoldDuration+.1)
+                        end
                     end
                     task.wait(.2)
                 end
@@ -7178,7 +7234,7 @@ end
                     end
                 end
             elseif not (toIsland and gateFirst()) then
-                feedback.Text="Travel unconfirmed. Retrying shortly."
+                feedback.Text=not ok and ("Travel failed: "..tostring(travelError):sub(1,100)) or "Travel unconfirmed. Retrying shortly."
                 if toIsland then pausedUntil=os.clock()+30 else nextTravel=os.clock()+5 end
             end
         end)
@@ -7396,7 +7452,7 @@ end
         if not options.autoUpgrade or not state or reading or os.clock()<nextUpgrade then return false end
         nextUpgrade=os.clock()+5
         local levels=type(state.Upgrades)=="table" and state.Upgrades or {}
-        for _,u in ipairs(data.UPGRADES or {}) do
+        for _,u in ipairs(upgrades) do
             local level=tonumber(levels[u.Id]) or 0
             if options.upgradeChoices[u.Id] and level<(tonumber(u.Max) or 0) then
                 local priced,price=pcall(function() return data.upgradePrice(u,level) end)
