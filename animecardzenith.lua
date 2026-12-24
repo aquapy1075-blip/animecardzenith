@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 83 then
+if old and old:GetAttribute("BuildVersion") == 90 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -319,7 +319,8 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 83)
+gui:SetAttribute("BuildVersion", 90)
+if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
 make("UIStroke", window, {Thickness = 1, Transparency = 0, Color = C.line})
@@ -6707,7 +6708,7 @@ do
     refresh() tickStats()
 end
 -- Trait controls are session-only. Never include them in profiles or auto-save.
-do
+(function()
     local pane=manager.ui.fishingPane
     local options=manager.fishing
     local enabled,advance,info,progress,feedback
@@ -6723,6 +6724,14 @@ do
     local lastX,lastFish,lastTime
     local nextCast,nextRead,nextUnlock=0,0,0
     local state,goal,reading
+    local function restoreIdentity()
+        if type(setthreadidentity)=="function" then setthreadidentity(8) end
+    end
+    local function callListener(fn,...)
+        local success=pcall(fn,...)
+        restoreIdentity()
+        return success
+    end
     local function fireHold(isDown)
         if hold and hold.Parent and typeof(getconnections)=="function" then
             local sig=isDown and hold.InputBegan or hold.InputEnded
@@ -6733,7 +6742,7 @@ do
             }
             local okFire=false
             for _,c in ipairs(getconnections(sig)) do
-                if pcall(c.Function,fake) then okFire=true end
+                if callListener(c.Function,fake) then okFire=true end
             end
             if okFire then return true end
         end
@@ -6855,8 +6864,8 @@ do
         info.Text=(areas[i] or areas[top]).Name.." | Energy: "..tostring(player:GetAttribute("FishingEnergy") or "?").." | Total: "..tostring(s.Total or 0)
         progress.Text=req and (areas[top].Name.." → "..nextArea.Name.." | "..reqText(req)) or "All fishing areas unlocked."
         local upgs=type(s.Upgrades)=="table" and s.Upgrades or {}
-        local tankMax=2+(tonumber(upgs.Tank) or 0)
-        local tankCount=type(s.Tank)=="table" and #s.Tank or 0
+        local tankMax=data.upgrade(upgs,"Tank")
+        local tankCount=0 if type(s.Tank)=="table" then for _ in pairs(s.Tank) do tankCount=tankCount+1 end end
         shellsLabel.Text="Shells: "..tostring(s.Shells or 0).." | Tank: "..tankCount.."/"..tankMax.." (max "..tostring(data.TANK_MAX or 8)..")"
         local owned=type(s.Rods)=="table" and s.Rods or {}
         for k,rod in ipairs(data.RODS or {}) do
@@ -6912,6 +6921,7 @@ do
         return hold and track
     end
     local function control()
+        restoreIdentity()
         if not alive or not options.enabled or not track or not track.Parent or not track.Visible or not player:GetAttribute("OnFishingIsland") then
             if lastTime or raisedUI then reset() nextCast=os.clock()+2 nextRead=0 end
             return
@@ -7142,70 +7152,86 @@ do
         end
         return false
     end
+    -- Invoke one signal's Lua callbacks before falling back to input. Real's
+    -- firesignal returns successfully without dispatching anything.
     local function clickButton(btn)
         if not btn or not btn.Parent then return false end
-        if typeof(firesignal)=="function" then
-            if pcall(firesignal,btn.Activated) then return true end
-            if pcall(firesignal,btn.MouseButton1Click) then return true end
-        end
         if typeof(getconnections)=="function" then
-            local okClick=false
-            for _,sig in ipairs({btn.Activated,btn.MouseButton1Click,btn.MouseButton1Down,btn.InputBegan}) do
+            for _,sig in ipairs({btn.Activated,btn.MouseButton1Click}) do
+                local dispatched=false
                 for _,c in ipairs(getconnections(sig)) do
-                    if pcall(c.Function,{UserInputType=Enum.UserInputType.MouseButton1,UserInputState=Enum.UserInputState.Begin}) then okClick=true end
+                    if type(c.Function)=="function" and callListener(c.Function) then dispatched=true end
                 end
+                if dispatched then return true end
             end
-            if okClick then return true end
         end
         local p=btn.AbsolutePosition+btn.AbsoluteSize*.5
-        local inset=game:GetService("GuiService"):GetGuiInset()
         local sg=btn:FindFirstAncestorWhichIsA("ScreenGui")
-        if not sg or not sg.IgnoreGuiInset then p=p+inset end
-        pcall(function() vim:SendMouseButtonEvent(p.X,p.Y,0,true,game,0) end)
+        if not sg or not sg.IgnoreGuiInset then p=p+game:GetService("GuiService"):GetGuiInset() end
+        local sent=pcall(function() vim:SendMouseButtonEvent(p.X,p.Y,0,true,game,0) end)
         task.delay(.05,function() pcall(function() vim:SendMouseButtonEvent(p.X,p.Y,0,false,game,0) end) end)
-        return true
+        return sent
     end
-    local RARITY_RANK={Common=1,Uncommon=2,Rare=3,Epic=4,Legendary=5,Mythic=6,Exotic=7}
-    local SIZE_RANK={Tiny=1,Small=2,Average=3,Normal=3,Medium=3,Large=4,Big=4,Huge=5,Giant=5,Colossal=6,Titan=6}
-    local function rankText(text)
-        local r,sz=0,0
-        for name,val in pairs(RARITY_RANK) do if text:find(name,1,true) and val>r then r=val end end
-        for name,val in pairs(SIZE_RANK) do if text:find(name,1,true) and val>sz then sz=val end end
-        return r,sz
+    local function buffScore(txt)
+        local n=tonumber(txt:match("%+(%d+%.?%d*)"))
+        if not n then return nil end
+        return txt:find("%%") and n*20 or n
     end
-    local function shouldKeepPopup(popup)
-        if not options.keepFish then return false end
-        local upgs=state and type(state.Upgrades)=="table" and state.Upgrades or {}
-        local tankMax=2+(tonumber(upgs.Tank) or 0)
-        local tank=state and type(state.Tank)=="table" and state.Tank or {}
-        if #tank<tankMax then return true end
-        local newR,newS=0,0
+    local function shouldKeepPopup(popup,keepBtn)
+        if not options.keepFish or not state then return false end
+        local upgs=type(state.Upgrades)=="table" and state.Upgrades or {}
+        local tankMax=data.upgrade(upgs,"Tank")
+        local tank=type(state.Tank)=="table" and state.Tank or {}
+        local newScore
+        -- The catch card does not display its buff. Its Keep listener captures
+        -- the actual pending fish and numeric size; ask FishingData to value it.
+        if typeof(getconnections)=="function" and debug and type(debug.getupvalues)=="function" then
+            for _,c in ipairs(getconnections(keepBtn.Activated)) do
+                if type(c.Function)=="function" then
+                    local okUp,values=pcall(debug.getupvalues,c.Function)
+                    if okUp then
+                        for _,pending in pairs(values) do
+                            if type(pending)=="table" and type(pending.fish)=="table" and type(pending.size)=="number" then
+                                local txt=data.buffText(pending.fish,pending.size)
+                                newScore=txt and buffScore(txt) or 0
+                            end
+                        end
+                    end
+                end
+            end
+        end
         for _,v in ipairs(popup:GetDescendants()) do
-            if v:IsA("TextLabel") and v.Visible and v.Text~="" then
-                local r,sz=rankText(v.Text)
-                if r>newR then newR=r end
-                if sz>newS then newS=sz end
+            if v:IsA("TextLabel") and v.Visible then
+                local score=buffScore(v.Text)
+                if score and (not newScore or score>newScore) then newScore=score end
             end
         end
-        local worstR,worstS=99,99
-        for _,fishEntry in ipairs(tank) do
-            if type(fishEntry)=="table" then
-                local fr=RARITY_RANK[fishEntry.Rarity or fishEntry.rarity] or 0
-                local fs=SIZE_RANK[fishEntry.Size or fishEntry.Class or fishEntry.size] or 0
-                if fr<worstR or (fr==worstR and fs<worstS) then worstR,worstS=fr,fs end
-            end
+        if not newScore then return false end
+        local worst=math.huge
+        for i=1,tankMax do
+            local entry=tank[tostring(i)] or tank[i]
+            if not entry then return true end
+            local def=data.FISH[entry.Id]
+            local txt=def and data.buffText(def,entry.Size)
+            worst=math.min(worst,txt and buffScore(txt) or 0)
         end
-        if worstR==99 then return false end
-        return newR>worstR or (newR==worstR and newS>worstS)
+        return newScore>worst
     end
     local function buttonLabel(btn)
-        if btn:IsA("TextButton") and (btn.Text or "")~="" then
-            return (btn.Text):lower():gsub("^%s+",""):gsub("%s+$","")
+        local function actionLabel(value)
+            local t=(value or ""):lower():gsub("^%s+",""):gsub("%s+$","")
+            if t=="release" or t=="keep" or t=="swap" or t=="place" then return t end
+        end
+        if btn:IsA("TextButton") then
+            local t=actionLabel(btn.Text)
+            if t then return t end
         end
         for _,sub in ipairs(btn:GetDescendants()) do
-            if sub:IsA("TextLabel") and (sub.Text or "")~="" then
-                local t=sub.Text:lower():gsub("^%s+",""):gsub("%s+$","")
-                if t=="release" or t=="keep" or t=="swap" then return t end
+            -- Modal backdrops also contain these words. Only accept labels
+            -- owned by this button, never labels inside a nested button.
+            if sub:IsA("TextLabel") and sub:FindFirstAncestorWhichIsA("GuiButton")==btn then
+                local t=actionLabel(sub.Text)
+                if t then return t end
             end
         end
         return ""
@@ -7242,16 +7268,17 @@ do
         if not ui or not ui.Enabled then return false end
         local bestBtn,bestScore=nil,math.huge
         for _,v in ipairs(ui:GetDescendants()) do
-            if v:IsA("GuiButton") and v.Visible and isShown(v) and buttonLabel(v)=="swap" then
-                local score=v.Parent and rowBuffScore(v.Parent) or math.huge
+            if v:IsA("GuiButton") and v.Visible and isShown(v) and (buttonLabel(v)=="swap" or buttonLabel(v)=="place") then
+                local score=buttonLabel(v)=="place" and -math.huge or (v.Parent and rowBuffScore(v.Parent) or math.huge)
                 if not bestBtn or score<bestScore then
                     bestBtn,bestScore=v,score
                 end
             end
         end
         if bestBtn and clickButton(bestBtn) then
-            justSwappedUntil=os.clock()+4
-            feedback.Text="Auto Swapped weakest fish. Waiting to Release..."
+            justSwappedUntil=os.clock()+10
+            feedback.Text="Auto Placed/Swapped fish. Waiting to Release..."
+            gui:SetAttribute("FishingSwaps",(gui:GetAttribute("FishingSwaps") or 0)+1)
             nextCast=os.clock()+1.5
             nextRead=0
             return true
@@ -7274,6 +7301,7 @@ do
             if clickButton(releaseBtn) then
                 justSwappedUntil=0
                 feedback.Text="Auto Released swapped-out fish."
+                gui:SetAttribute("FishingSwapReleases",(gui:GetAttribute("FishingSwapReleases") or 0)+1)
                 nextCast=os.clock()+1.5
                 nextRead=0
                 return true
@@ -7281,10 +7309,12 @@ do
         end
         if releaseBtn and keepBtn then
             local popup=releaseBtn.Parent
-            local keep=shouldKeepPopup(popup)
+            local keep=shouldKeepPopup(popup,keepBtn)
             local target=keep and keepBtn or releaseBtn
             if clickButton(target) then
                 feedback.Text=keep and "Auto Kept (better buff)." or "Auto Released fish."
+                local metric=keep and "FishingKeeps" or "FishingReleases"
+                gui:SetAttribute(metric,(gui:GetAttribute(metric) or 0)+1)
                 nextCast=os.clock()+1.5
                 nextRead=0
                 return true
@@ -7293,6 +7323,7 @@ do
         return false
     end
     local function pulse()
+        restoreIdentity()
         if not request or not areas then feedback.Text="Fishing data unavailable." return end
         if route() then return end
         if not player:GetAttribute("OnFishingIsland") then
@@ -7340,9 +7371,32 @@ do
         if not rod.Enabled then return end
         nextCast=os.clock()+4
         feedback.Text="Casting..."
-        rod:Activate()
+        local dispatched=false
+        if typeof(getconnections)=="function" then
+            for _,c in ipairs(getconnections(rod.Activated)) do
+                if type(c.Function)=="function" then
+                    -- Reuse the game's forward-water cast mode. Normal activation
+                    -- uses cursorPoint, which can aim at the menu or dry land.
+                    if debug and type(debug.getupvalues)=="function" then
+                        local okUp,upvalues=pcall(debug.getupvalues,c.Function)
+                        if okUp then
+                            for _,fn in pairs(upvalues) do
+                                if type(fn)=="function" and debug.info(fn,"n")=="startCast" then
+                                    dispatched=callListener(fn,true)
+                                    if dispatched then break end
+                                end
+                            end
+                        end
+                    end
+                    if not dispatched then dispatched=callListener(c.Function) end
+                end
+                if dispatched then break end
+            end
+        end
+        if not dispatched then rod:Activate() end
     end
     local function fault(err)
+        restoreIdentity()
         reset()
         options.enabled=false
         manager.refreshFishing()
@@ -7363,7 +7417,7 @@ do
             if not success and alive then fault(err) end
         end
     end)
-end
+end)()
 
 function manager.initTraits()
     local pane=manager.ui.traitPane
