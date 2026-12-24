@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V90", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V91", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
@@ -7210,13 +7210,22 @@ do
         end
         return ""
     end
+    local function isShown(obj)
+        local cur=obj
+        while cur do
+            if cur:IsA("ScreenGui") then return cur.Enabled end
+            if cur:IsA("GuiObject") and not cur.Visible then return false end
+            cur=cur.Parent
+        end
+        return false
+    end
     local function handleCatchPopup()
         local releaseBtn,keepBtn
         for _,guiObj in ipairs(playerGui:GetChildren()) do
             if guiObj:IsA("ScreenGui") and guiObj.Enabled and guiObj.Name~="TraitUI" then
                 local rBtn,kBtn
                 for _,v in ipairs(guiObj:GetDescendants()) do
-                    if v:IsA("GuiButton") and v.Visible then
+                    if v:IsA("GuiButton") and v.Visible and isShown(v) then
                         local t=buttonLabel(v)
                         if t=="release" then rBtn=v
                         elseif t=="keep" then kBtn=v end
