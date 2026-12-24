@@ -342,7 +342,7 @@ local brandTitle = text(window, "Kamio", UDim2.fromOffset(56, 14), UDim2.fromOff
 brandTitle.Font = Enum.Font.BuilderSansBold brandTitle.TextWrapped = false brandTitle.TextTruncate = Enum.TextTruncate.AtEnd
 local versionBadge = make("Frame", window, {Position = UDim2.fromOffset(124, 22), Size = UDim2.fromOffset(48, 18), BackgroundColor3 = C.selected, BorderSizePixel = 0})
 round(versionBadge, 5)
-local versionTag = text(versionBadge, "V88", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
+local versionTag = text(versionBadge, "V89", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), 11)
 versionTag.TextXAlignment = Enum.TextXAlignment.Center versionTag.Font = Enum.Font.BuilderSansBold versionTag.TextWrapped = false
 skin(versionTag, "TextColor3", "accent")
 make("Frame", window, {Position = UDim2.fromOffset(15, 62), Size = UDim2.fromOffset(150, 1), BackgroundColor3 = C.line, BorderSizePixel = 0})
