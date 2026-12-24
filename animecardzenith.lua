@@ -6808,17 +6808,20 @@ do
     manager.refreshFishing()
     local function counts(s,i)
         local species=0
-        for _,item in ipairs(areas[i].Pool) do if s.Fish[item.Id] then species=species+1 end end
-        return tonumber(s.Areas[tostring(i)]) or 0,species
+        local fishMap=type(s.Fish)=="table" and s.Fish or {}
+        for _,item in ipairs(areas[i].Pool) do if fishMap[item.Id] then species=species+1 end end
+        local areaMap=type(s.Areas)=="table" and s.Areas or {}
+        return tonumber(areaMap[tostring(i)]) or 0,species
     end
     local function renderState(s)
         local i=tonumber(s.Area) or 1
         local top=1
         for k,area in ipairs(areas) do
             local n,m=counts(s,k)
-            local open=k==1 or s.Unlocked[tostring(k)]==true
+            local unlockedMap=type(s.Unlocked)=="table" and s.Unlocked or {}
+            local open=k==1 or unlockedMap[tostring(k)]==true
             if open then top=k end
-            rows[k].Text=area.Name.." | "..(open and (n.." catches · "..m.."/"..#area.Pool.." species") or "Locked")
+            rows[k].Text=area.Name.." | "..(open and (m.."/"..#area.Pool.." species"..(n>0 and (" · "..n.." catches") or "")) or "Locked")
         end
         local n,m=counts(s,top)
         local nextArea=areas[top+1]
