@@ -6723,10 +6723,28 @@ do
     local lastX,lastFish,lastTime
     local nextCast,nextRead,nextUnlock=0,0,0
     local state,goal,reading
+    local function fireHold(isDown)
+        if hold and hold.Parent and typeof(getconnections)=="function" then
+            local sig=isDown and hold.InputBegan or hold.InputEnded
+            local fake={
+                UserInputType=Enum.UserInputType.MouseButton1,
+                UserInputState=isDown and Enum.UserInputState.Begin or Enum.UserInputState.End,
+                Position=Vector3.new(tx or 0,ty or 0,0),
+            }
+            local okFire=false
+            for _,c in ipairs(getconnections(sig)) do
+                if pcall(c.Function,fake) then okFire=true end
+            end
+            if okFire then return true end
+        end
+        return false
+    end
     local function release()
         if held then
-            pcall(function() vim:SendTouchEvent(touchId,2,tx,ty) end)
-            pcall(function() vim:SendMouseButtonEvent(tx,ty,0,false,game,0) end)
+            if not fireHold(false) then
+                pcall(function() vim:SendTouchEvent(touchId,2,tx,ty) end)
+                pcall(function() vim:SendMouseButtonEvent(tx,ty,0,false,game,0) end)
+            end
             held=false
         end
     end
@@ -6917,8 +6935,10 @@ do
         local inset=game:GetService("GuiService"):GetGuiInset()
         if not hold.Parent.IgnoreGuiInset then p=p+inset end
         tx,ty=p.X,p.Y
-        pcall(function() vim:SendTouchEvent(touchId,0,tx,ty) end)
-        pcall(function() vim:SendMouseButtonEvent(tx,ty,0,true,game,0) end)
+        if not fireHold(true) then
+            pcall(function() vim:SendTouchEvent(touchId,0,tx,ty) end)
+            pcall(function() vim:SendMouseButtonEvent(tx,ty,0,true,game,0) end)
+        end
         held=true
     end
     local function moveToPier(root,index)
