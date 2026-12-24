@@ -6726,6 +6726,7 @@ do
     local function release()
         if held then
             pcall(function() vim:SendTouchEvent(touchId,2,tx,ty) end)
+            pcall(function() vim:SendMouseButtonEvent(tx,ty,0,false,game,0) end)
             held=false
         end
     end
@@ -6915,10 +6916,9 @@ do
         local p=hold.AbsolutePosition+hold.AbsoluteSize*.5
         local inset=game:GetService("GuiService"):GetGuiInset()
         if not hold.Parent.IgnoreGuiInset then p=p+inset end
-        local hit=playerGui:GetGuiObjectsAtPosition(p.X-inset.X,p.Y-inset.Y)
-        if hit[1]~=hold and playerGui:GetGuiObjectsAtPosition(p.X,p.Y)[1]~=hold then feedback.Text="Move other windows away from HOLD." return end
         tx,ty=p.X,p.Y
-        vim:SendTouchEvent(touchId,0,tx,ty)
+        pcall(function() vim:SendTouchEvent(touchId,0,tx,ty) end)
+        pcall(function() vim:SendMouseButtonEvent(tx,ty,0,true,game,0) end)
         held=true
     end
     local function moveToPier(root,index)
