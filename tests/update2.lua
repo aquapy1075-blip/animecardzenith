@@ -80,13 +80,25 @@ local now=0
 local rs={FightUISync={FireServer=function() end},GetAttribute=function(_,k) return ({RagnarokBoss="White Death",RagnarokBossEnds=1000})[k] end,
 FindFirstChild=function(_,k) return {OnClientEvent=signal(k)} end,StartBattle={FireServer=function(_,n,a,d) starts[#starts+1]=n..d end}}
 local env=setmetatable({os={clock=function() return now end},RS=rs,playerGui={FindFirstChild=function() end},player={GetAttribute=function() end},manager={fishing={}},boss={},workspace={GetServerTimeNow=function() return 10 end},ragnarok={BOSSES={["White Death"]={Minis={"Storm God","Golden Axe"}}}},gui={Destroying=signal("exit")},panelRow=function() end,actions=function() end,button=function(_,title) return {Activated=signal(title)} end,UDim2={new=function() end},report={},table=setmetatable({find=function(t,n) for i,v in ipairs(t) do if v==n then return i end end end},{__index=table})},{__index=_G})
-local harness="local function label() end local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
+local harness="local function remember() end local function label() end local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
 local step=assert(load(harness..[[
 visit=function() error("Unexpected teleport") end
 return fightStep
 ]],"Ragnarok","t",env))()
 step() assert(#starts==0)
-callbacks["Auto Fight OFF"]()
+local world=env.manager
+callbacks["Minis + boss"]()
+callbacks.Easy()
+world.toggleWorld()
+local saved=world.exportWorld()
+assert(saved.enabled and saved.mode=="Boss only" and saved.tier=="Normal")
+world.importWorld(nil)
+assert(not world.worldEnabled() and world.exportWorld().tier=="Easy")
+world.importWorld(saved)
+assert(world.worldEnabled() and world.exportWorld().mode=="Boss only" and world.exportWorld().tier=="Normal")
+world.importWorld({tier="unknown",mode="unknown"})
+assert(not world.worldEnabled() and world.exportWorld().mode=="Minis + boss" and world.exportWorld().tier=="Easy")
+env.manager.toggleWorld()
 env.boss.running=true
 env.boss.active={name="King of Heroes"}
 step() assert(not env.manager.worldBusy(),"no overlap with story")
@@ -99,7 +111,7 @@ callbacks.NPCCooldown("Storm God",120)
 callbacks.BattleUpdate({NPCName="Storm God",Phase="ended",Winner="player"})
 step() assert(env.manager.worldBusy(),"next ready world target goes first")
 step() now=4 step() assert(starts[2]=="Golden AxeEasy")
-callbacks["Auto Fight OFF"]() step() assert(#starts==2)
+env.manager.toggleWorld() step() assert(#starts==2)
 print("Ragnarok scheduling checks passed")
 -- The ranked action must be bound to a confirmed S practice for this booth.
 local qualified,lastMenu,rankButtons={},{},{Kingyo={}}

@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 108 then
+if old and old:GetAttribute("BuildVersion") == 109 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 108)
+gui:SetAttribute("BuildVersion", 109)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1108,9 +1108,10 @@ do
     local specs={
         {"Hide Sync UI","HideBossSyncUIToggle","hide",display,0,2},
         {"Hide Battle UI","HideBattleUIToggle","battle",display,1,2},
-        {"Main","AutoBossToggle_Main","main",fight,0,3},
-        {"Mini","AutoBossToggle_Mini","mini",fight,1,3},
-        {"Secret","AutoBossToggle_Secret","secret",fight,2,3},
+        {"Main","AutoBossToggle_Main","main",fight,0,4},
+        {"Mini","AutoBossToggle_Mini","mini",fight,1,4},
+        {"Secret","AutoBossToggle_Secret","secret",fight,2,4},
+        {"World","AutoBossToggle_World","world",fight,3,4},
     }
     for _,spec in ipairs(specs) do
         local label,key,kind,host,col,count=table.unpack(spec)
@@ -1129,10 +1130,12 @@ do
             manager.ui.hideBossSyncUI=toggle manager.ui.hideBossSyncState=value manager.ui.hideBossSyncThumb=thumb
             toggle.Activated:Connect(function() manager.hideBossSyncUI=not manager.hideBossSyncUI manager.refreshBossSyncVisibility() remember() end)
         else
-            local group=kind=="main" and "Bosses" or kind=="secret" and "Secret Bosses" or "Mini Bosses"
+            local group=kind=="world" and "World Boss" or kind=="main" and "Bosses" or kind=="secret" and "Secret Bosses" or "Mini Bosses"
             manager.ui.bossToggles[group]=toggle manager.ui.bossToggleStates[group]=value manager.ui.bossToggleThumbs[group]=thumb
             toggle.Activated:Connect(function()
-                if manager.bossKindsEnabled[group] then manager.stopBoss(group) else manager.startBoss(group) end
+                if kind=="world" then
+                    if manager.toggleWorld then manager.toggleWorld() end
+                elseif manager.bossKindsEnabled[group] then manager.stopBoss(group) else manager.startBoss(group) end
                 remember() refreshBoss()
             end)
         end
@@ -1613,6 +1616,7 @@ do
             if thumb then thumb.Position=UDim2.fromOffset(on and 23 or 3,3) thumb.BackgroundColor3=C.panel end
             if state then state.Text=on and "ON" or "OFF" state.TextColor3=on and C.accent or C.muted end
         end
+        paint("World Boss",manager.worldEnabled and manager.worldEnabled() or false)
         paint("Bosses",manager.bossKindsEnabled.Bosses==true)
         paint("Mini Bosses",manager.bossKindsEnabled["Mini Bosses"]==true)
         paint("Secret Bosses",manager.bossKindsEnabled["Secret Bosses"]==true)
@@ -2201,7 +2205,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={update2={autoOmikuji=manager.update2.autoOmikuji,autoGift=manager.update2.autoGift},fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular},rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,secretMap=manager.bossViews["Secret Bosses"].map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={["Secret Bosses"]=manager.bossKindsEnabled["Secret Bosses"],Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={worldBoss=manager.exportWorld and manager.exportWorld() or nil,update2={autoOmikuji=manager.update2.autoOmikuji,autoGift=manager.update2.autoGift},fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular},rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,secretMap=manager.bossViews["Secret Bosses"].map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={["Secret Bosses"]=manager.bossKindsEnabled["Secret Bosses"],Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2253,6 +2257,7 @@ do
         manager.fishing.upgradeChoices=manager.normalizeFishingUpgradeChoices(type(fishing)=="table" and fishing.upgradeChoices or nil)
         manager.fishing.keepFish=type(fishing)=="table" and fishing.keepFish==true
         manager.fishing.keepRarities=manager.normalizeFishingRarities(type(fishing)=="table" and fishing.keepRarities or nil)
+        if manager.importWorld then manager.importWorld(type(raw.misc)=="table" and raw.misc.worldBoss) end
         if manager.importUpdate2 then manager.importUpdate2(type(raw.misc)=="table" and raw.misc.update2) end
         if manager.refreshFishing then manager.refreshFishing() end
         if manager.refreshYamato then manager.refreshYamato() end
@@ -7692,26 +7697,47 @@ end
     end
     local row=panelRow(worldHost,44)
     local function control(i,title)
-        return button(row,title,UDim2.new(i/3,5,0,5),UDim2.new(1/3,-10,0,34))
+        return button(row,title,UDim2.new(i/2,5,0,5),UDim2.new(1/2,-10,0,34))
     end
     label(38,"Priority: World > Secret > Main > Mini. Teleport is manual.",worldHost)
-    local choose,level,run=control(0,mode),control(1,tier),control(2,"Auto Fight OFF")
-    run.Name="WorldBossAutoFight"
+    local choose,level=control(0,mode),control(1,tier)
+    choose.Name="WorldBossMode"
+    level.Name="WorldBossDifficulty"
+    local nextTier={Easy="Normal",Normal="Hard",Hard="Extreme",Extreme="Easy"}
+    local nextMode={["Minis + boss"]="Boss only",["Boss only"]="Minis only",["Minis only"]="Minis + boss"}
+    local function showWorld()
+        choose.Text=mode
+        level.Text=tier=="Normal" and "Medium" or tier
+        report.Text=auto and "Checking boss rotation..." or "Auto Fight is off."
+    end
+    manager.worldEnabled=function() return auto end
+    manager.exportWorld=function()
+        return {enabled=auto,mode=mode,tier=tier}
+    end
+    manager.importWorld=function(raw)
+        raw=type(raw)=="table" and raw or {}
+        if active and active.phase=="opening" then active=nil end
+        mode=nextMode[raw.mode] and raw.mode or "Minis + boss"
+        tier=nextTier[raw.tier] and raw.tier or "Easy"
+        auto=raw.enabled==true
+        showWorld()
+    end
+    manager.toggleWorld=function()
+        auto=not auto
+        if not auto and active and active.phase=="opening" then active=nil end
+        showWorld()
+    end
     choose.Activated:Connect(function()
         if auto or travel then return end
-        mode=mode=="Minis + boss" and "Boss only" or mode=="Boss only" and "Minis only" or "Minis + boss"
-        choose.Text=mode
+        mode=nextMode[mode]
+        showWorld()
+        remember()
     end)
     level.Activated:Connect(function()
         if auto or travel then return end
-        tier=({Easy="Normal",Normal="Hard",Hard="Extreme",Extreme="Easy"})[tier]
-        level.Text=tier=="Normal" and "Medium" or tier
-    end)
-    run.Activated:Connect(function()
-        auto=not auto
-        if not auto and active and active.phase=="opening" then active=nil end
-        run.Text=auto and "Auto Fight ON" or "Auto Fight OFF"
-        report.Text=auto and "Checking boss rotation..." or "Stopped."
+        tier=nextTier[tier]
+        showWorld()
+        remember()
     end)
     local teleRow=panelRow(worldHost,46)
     local teleButtons={}
@@ -7760,7 +7786,7 @@ end
     local function fightStep(occupied)
         if active and os.clock()>active.deadline then
             report.Text="No confirmation for "..active.name..". Auto Fight stopped."
-            auto=false active=nil run.Text="Auto Fight OFF"
+            auto=false active=nil remember()
         end
         if active and active.phase=="opening" then
             local name=active.name
