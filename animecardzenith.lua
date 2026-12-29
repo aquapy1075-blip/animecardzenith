@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 104 then
+if old and old:GetAttribute("BuildVersion") == 106 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -72,51 +72,51 @@ do
 end
 
 manager.bossCatalog={
-    {Name="Galactic Tyrant",Map="Namek",Kind="Bosses"},
-    {Name="War Sovereign",Map="Forbidden Valley",Kind="Bosses"},
-    {Name="Lightning God",Map="Cloud Town",Kind="Bosses"},
-    {Name="Illusion King",Map="Hueco Mundo",Kind="Bosses"},
-    {Name="King of Curses",Map="Shibuya",Kind="Bosses"},
-    {Name="The Devil of Paradise",Map="Liberio",Kind="Bosses"},
-    {Name="Ego Prince",Map="Namek",Kind="Mini Bosses"},
-    {Name="Hungry Warrior",Map="Namek",Kind="Mini Bosses"},
-    {Name="Rogue Shinobi",Map="Forbidden Valley",Kind="Mini Bosses"},
-    {Name="Fox Vessel",Map="Forbidden Valley",Kind="Mini Bosses"},
-    {Name="Ball Priest",Map="Cloud Town",Kind="Mini Bosses"},
-    {Name="Sky Knight",Map="Cloud Town",Kind="Mini Bosses"},
-    {Name="Iron Priest",Map="Cloud Town",Kind="Mini Bosses"},
-    {Name="Airhead Priest",Map="Cloud Town",Kind="Mini Bosses"},
-    {Name="Savage Panther",Map="Hueco Mundo",Kind="Mini Bosses"},
-    {Name="Cifer",Map="Hueco Mundo",Kind="Mini Bosses"},
-    {Name="Hollow Gunslinger",Map="Hueco Mundo",Kind="Mini Bosses"},
-    {Name="Volcano Curse",Map="Shibuya",Kind="Mini Bosses"},
-    {Name="Brain Sorcerer",Map="Shibuya",Kind="Mini Bosses"},
-    {Name="Soul Shaper",Map="Shibuya",Kind="Mini Bosses"},
-    {Name="Walking Arsenal",Map="Liberio",Kind="Mini Bosses"},
-    {Name="Crystal Architect",Map="Liberio",Kind="Mini Bosses"},
-    {Name="Dreadnought",Map="Liberio",Kind="Mini Bosses"},
-    {Name="Predatory Maw",Map="Liberio",Kind="Mini Bosses"},
-    {Name="Humanity's Blade",Map="Liberio",Kind="Mini Bosses"},
-    {Name="Skyborne Predator",Map="Liberio",Kind="Mini Bosses"},
-    {Name="King of Heroes",Map="Fuyuki City",Kind="Bosses",Update2=true},
-    {Name="Spiked Brute",Map="Namek",Kind="Mini Bosses",Update2=true},
-    {Name="Vain Knight",Map="Namek",Kind="Mini Bosses",Update2=true},
-    {Name="Captain of the Force",Map="Namek",Kind="Mini Bosses",Update2=true},
-    {Name="Tide Curse",Map="Shibuya",Kind="Mini Bosses",Update2=true},
-    {Name="Mad Caster",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Cursed Spearman",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Witch of Betrayal",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Crimson Guardian",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="King of Conquerors",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Divine Berserker",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Corrupted King",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
-    {Name="Wrathful Saiyan",Map="Namek",Kind="Bosses",Update2=true,Requires="Galactic Tyrant"},
-    {Name="Firstborn of the Sage",Map="Forbidden Valley",Kind="Bosses",Update2=true,Requires="War Sovereign"},
-    {Name="The Golden Explorer",Map="Cloud Town",Kind="Bosses",Update2=true,Requires="Lightning God"},
-    {Name="Moonless Reaper",Map="Hueco Mundo",Kind="Bosses",Update2=true,Requires="Illusion King"},
-    {Name="Sorcerer Killer",Map="Shibuya",Kind="Bosses",Update2=true,Requires="King of Curses"},
-    {Name="Founder of Paths",Map="Liberio",Kind="Bosses",Update2=true,Requires="The Devil of Paradise"},
-    {Name="Corrupted Grail",Map="Fuyuki City",Kind="Bosses",Update2=true,Requires="King of Heroes"},
+    {Name="Galactic Tyrant",Map="Namek",Kind="Bosses",Position={10939,-518,-4791}},
+    {Name="War Sovereign",Map="Forbidden Valley",Kind="Bosses",Position={-2704,10,-672}},
+    {Name="Lightning God",Map="Cloud Town",Kind="Bosses",Position={417,863,-7731}},
+    {Name="Illusion King",Map="Hueco Mundo",Kind="Bosses",Position={-2787,-265,2996}},
+    {Name="King of Curses",Map="Shibuya",Kind="Bosses",Position={7131,-369,8289}},
+    {Name="The Devil of Paradise",Map="Liberio",Kind="Bosses",Position={30000,7.5,-36466}},
+    {Name="Ego Prince",Map="Namek",Kind="Mini Bosses",Position={11065,-518,-4826}},
+    {Name="Hungry Warrior",Map="Namek",Kind="Mini Bosses",Position={11034,-512,-4777}},
+    {Name="Rogue Shinobi",Map="Forbidden Valley",Kind="Mini Bosses",Position={-2625,6,-630}},
+    {Name="Fox Vessel",Map="Forbidden Valley",Kind="Mini Bosses",Position={-2659,4,-698}},
+    {Name="Ball Priest",Map="Cloud Town",Kind="Mini Bosses",Position={110,747,-7108}},
+    {Name="Sky Knight",Map="Cloud Town",Kind="Mini Bosses",Position={217,746,-7213}},
+    {Name="Iron Priest",Map="Cloud Town",Kind="Mini Bosses",Position={207,784,-7467}},
+    {Name="Airhead Priest",Map="Cloud Town",Kind="Mini Bosses",Position={182,786,-7500}},
+    {Name="Savage Panther",Map="Hueco Mundo",Kind="Mini Bosses",Position={-2885,-348,2695}},
+    {Name="Cifer",Map="Hueco Mundo",Kind="Mini Bosses",Position={-2760,-349,2770}},
+    {Name="Hollow Gunslinger",Map="Hueco Mundo",Kind="Mini Bosses",Position={-2742,-349,2880}},
+    {Name="Volcano Curse",Map="Shibuya",Kind="Mini Bosses",Position={6882,-371,8166}},
+    {Name="Brain Sorcerer",Map="Shibuya",Kind="Mini Bosses",Position={7019,-371,8267}},
+    {Name="Soul Shaper",Map="Shibuya",Kind="Mini Bosses",Position={7100,-371,8342}},
+    {Name="Walking Arsenal",Map="Liberio",Kind="Mini Bosses",Position={29848,3,-30906}},
+    {Name="Crystal Architect",Map="Liberio",Kind="Mini Bosses",Position={30158,3,-31043}},
+    {Name="Dreadnought",Map="Liberio",Kind="Mini Bosses",Position={30000,3,-30987}},
+    {Name="Predatory Maw",Map="Liberio",Kind="Mini Bosses",Position={29982,4,-31294}},
+    {Name="Humanity's Blade",Map="Liberio",Kind="Mini Bosses",Position={30010,1418,-34480}},
+    {Name="Skyborne Predator",Map="Liberio",Kind="Mini Bosses",Position={30000,1421,-34529}},
+    {Name="King of Heroes",Map="Fuyuki City",Kind="Bosses",Update2=true,Position={-12385,65,-14000}},
+    {Name="Spiked Brute",Map="Namek",Kind="Mini Bosses",Update2=true,Position={11046,-509,-4872}},
+    {Name="Vain Knight",Map="Namek",Kind="Mini Bosses",Update2=true,Position={10992,-518,-4861}},
+    {Name="Captain of the Force",Map="Namek",Kind="Mini Bosses",Update2=true,Position={11009,-519,-4829}},
+    {Name="Tide Curse",Map="Shibuya",Kind="Mini Bosses",Update2=true,Position={6958,-369,8334}},
+    {Name="Mad Caster",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-13675,-1,-13910}},
+    {Name="Cursed Spearman",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-13320,4,-14080}},
+    {Name="Witch of Betrayal",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-13200,3,-13960}},
+    {Name="Crimson Guardian",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-13070,3,-13910}},
+    {Name="King of Conquerors",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12860,4,-14000}},
+    {Name="Divine Berserker",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12771,8,-14000}},
+    {Name="Corrupted King",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12540,20,-14000}},
+    {Name="Wrathful Saiyan",Map="Namek",Kind="Bosses",Update2=true,Requires="Galactic Tyrant",Position={11133,-536,-4768}},
+    {Name="Firstborn of the Sage",Map="Forbidden Valley",Kind="Bosses",Update2=true,Requires="War Sovereign",Position={-2778,11,-674}},
+    {Name="The Golden Explorer",Map="Cloud Town",Kind="Bosses",Update2=true,Requires="Lightning God",Position={141,786,-7478}},
+    {Name="Moonless Reaper",Map="Hueco Mundo",Kind="Bosses",Update2=true,Requires="Illusion King",Position={-3292,-246,2619}},
+    {Name="Sorcerer Killer",Map="Shibuya",Kind="Bosses",Update2=true,Requires="King of Curses",Position={7061,-348,8524}},
+    {Name="Founder of Paths",Map="Liberio",Kind="Bosses",Update2=true,Requires="The Devil of Paradise",Position={29700,10,-36238}},
+    {Name="Corrupted Grail",Map="Fuyuki City",Kind="Bosses",Update2=true,Requires="King of Heroes",Position={-12560,-35,-14170}},
 }
 
 -- Match the native BattleUI unlock check before scheduling secret targets.
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 104)
+gui:SetAttribute("BuildVersion", 106)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1154,7 +1154,14 @@ end
 
 
 do
-    local choices={{Id="All maps",Label="All maps"},{Id="Namek",Label="Namek"},{Id="Forbidden Valley",Label="Forbidden Valley"},{Id="Cloud Town",Label="Cloud Town"},{Id="Hueco Mundo",Label="Hueco Mundo"},{Id="Shibuya",Label="Shibuya"},{Id="Liberio",Label="Liberio"}}
+    local choices={{Id="All maps",Label="All maps"}}
+    local seen={}
+    for _,item in ipairs(manager.bossCatalog) do
+        if not seen[item.Map] then
+            seen[item.Map]=true
+            table.insert(choices,{Id=item.Map,Label=item.Map})
+        end
+    end
     local row=panelRow(bossPane,44)
     text(row,"Map",UDim2.fromOffset(10,0),UDim2.new(1,-178,1,0),13).Font=Enum.Font.BuilderSansBold
     local choose=button(row,"All maps",UDim2.new(1,-154,.5,-14),UDim2.fromOffset(144,28))
@@ -1182,9 +1189,12 @@ manager.ui.bossDifficultyHeading=panelLabel(bossPane,"Difficulty & cooldowns")
 for _,item in ipairs(manager.bossCatalog) do
     local name=item.Name
     local row=panelRow(bossPane,58) row.Name="BossOptions_"..name
-    text(row,name,UDim2.fromOffset(10,4),UDim2.new(1,-190,0,30),13).Font=Enum.Font.BuilderSansBold
-    local timer=text(row,"Not synced",UDim2.fromOffset(10,30),UDim2.new(1,-190,0,20),12)
+    text(row,name,UDim2.fromOffset(10,4),UDim2.new(1,-234,0,30),13).Font=Enum.Font.BuilderSansBold
+    local timer=text(row,"Not synced",UDim2.fromOffset(10,30),UDim2.new(1,-234,0,20),12)
     local choose=button(row,"Difficulties",UDim2.new(1,-154,.5,-14),UDim2.fromOffset(144,28))
+    local tele=button(row,"Tele",UDim2.new(1,-216,.5,-14),UDim2.fromOffset(54,28))
+    tele.Name="BossTele_"..name
+    tele.Activated:Connect(function() manager.visitStoryTarget(item) end)
     choose.Name="BossDifficulty_"..name choose.TextTruncate=Enum.TextTruncate.AtEnd
     choose.Activated:Connect(function()
         manager.openChoice(name.." / difficulties",manager.bossDifficulties,function()
@@ -1208,6 +1218,46 @@ local state, tabButtons = {}, {}
 
 local compact = false
 local busy, cancelled, alive = false, false, true
+function manager.visitStoryTarget(item)
+    if manager.teleportBusy or not alive then return end
+    if manager.festivalBusy and manager.festivalBusy() or player:GetAttribute("OnFishingIsland") then
+        boss.status="Leave Fishing Island or Festival first." refreshBoss() return
+    end
+    manager.teleportBusy=true
+    local ok,err=pcall(function()
+        local key=item.Name:gsub(" ","").."NPC"
+        local function locate()
+            local model=workspace:FindFirstChild(key)
+            if not model then
+                local host=workspace:FindFirstChild(item.Map=="Liberio" and "AOTWorld" or "FuyukiCity")
+                model=host and host:FindFirstChild(key,true)
+            end
+            return model and model:FindFirstChild("HumanoidRootPart")
+        end
+        local anchor=locate()
+        local target=Vector3.new(table.unpack(item.Position))
+        if not anchor then
+            pcall(function() player:RequestStreamAroundAsync(target,3) end)
+            if not alive then return end
+            anchor=locate()
+        end
+        local p=anchor and anchor.Position or target
+        local direction=anchor and anchor.CFrame.LookVector or Vector3.new(0,0,1)
+        local flat=Vector3.new(direction.X,0,direction.Z)
+        if flat.Magnitude<.01 then flat=Vector3.new(0,0,1) end
+        local dest=p+flat.Unit*5
+        manager.moveToPoint({dest.X,dest.Y,dest.Z})
+        task.wait(.5)
+        local char=player.Character
+        local root=char and char:FindFirstChild("HumanoidRootPart")
+        anchor=locate()
+        assert(root and (root.Position-(anchor and anchor.Position or p)).Magnitude<16,"Arrival not confirmed")
+        root.CFrame=CFrame.lookAt(root.Position,Vector3.new(p.X,root.Position.Y,p.Z))
+    end)
+    manager.teleportBusy=false
+    if alive then boss.status=ok and ("At "..item.Name) or tostring(err) refreshBoss() end
+end
+
 for index, core in ipairs(data.CORES) do
     state[index] = {enabled = false, paths = {}}
     for p, branch in ipairs(core.Paths) do
@@ -7617,11 +7667,20 @@ end
         run.Text=auto and "Auto Fight ON" or "Auto Fight OFF"
         report.Text=auto and "Checking boss rotation..." or "Stopped."
     end)
-    actions(worldHost,{{"Teleport to main boss",function()
-        local name=RS:GetAttribute("RagnarokBoss")
-        if auto or not (ragnarok.BOSSES and ragnarok.BOSSES[name]) then report.Text="Stop Auto Fight and wait for an active boss." return end
-        visit(name)
-    end}})
+    local teleRow=panelRow(worldHost,46)
+    local teleButtons={}
+    for i=1,4 do
+        local b=button(teleRow,"Tele",UDim2.new((i-1)/4,3,0,6),UDim2.new(.25,-6,0,34))
+        b.Name="WorldBossTele_"..i
+        b.TextWrapped=true b.TextSize=11
+        teleButtons[i]=b
+        b.Activated:Connect(function()
+            local name=RS:GetAttribute("RagnarokBoss")
+            local data=ragnarok.BOSSES and ragnarok.BOSSES[name]
+            local target=data and (i==1 and name or data.Minis[i-1])
+            if target and target==b:GetAttribute("Target") then visit(target) end
+        end)
+    end
     local connections={}
     local function listen(key,callback)
         local port=RS:FindFirstChild(key)
@@ -7700,6 +7759,13 @@ end
         end
         local current=RS:GetAttribute("RagnarokBoss")
         local detail=type(ragnarok.BOSSES)=="table" and ragnarok.BOSSES[current]
+        teleRow.Visible=detail~=nil and detail~=false
+        for i,b in ipairs(teleButtons) do
+            local target=detail and (i==1 and current or detail.Minis[i-1])
+            b.Visible=not not target
+            b:SetAttribute("Target",target or "")
+            b.Text=target and ("Tele • "..target) or ""
+        end
         local bar=tonumber(ragnarok.BAR) or 1
         local damage=tonumber(RS:GetAttribute("RagnarokBarDamage")) or 0
         local minis=detail and type(detail.Minis)=="table" and table.concat(detail.Minis,", ") or "Waiting for boss"
