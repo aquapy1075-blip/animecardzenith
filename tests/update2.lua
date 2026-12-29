@@ -13,10 +13,18 @@ local env=setmetatable({manager=manager,RS={GetAttribute=function() return hidde
     player={GetAttribute=function() return "clears" end},
     HttpService={JSONDecode=function() return clears end}}, {__index=_G})
 assert(load(block('manager.bossCatalog={','local themes='),'catalog and unlocks','t',env))()
+local secretMaps={}
 local seen={}
 for _,item in ipairs(manager.bossCatalog) do
+    assert((item.Kind=="Secret Bosses") == (item.Requires~=nil))
+    if item.Requires then
+        assert(not secretMaps[item.Map])
+        secretMaps[item.Map]=true
+    end
     assert(not seen[item.Name],"duplicate boss") seen[item.Name]=true
 end
+local count=0 for _ in pairs(secretMaps) do count=count+1 end
+assert(count==7)
 assert(seen['King of Heroes'] and seen['Captain of the Force'] and seen['Tide Curse'])
 assert(manager.bossTargetBlockReason('Wrathful Saiyan'),"secret initially locked")
 clears.GalacticTyrant_Hard=true
@@ -53,6 +61,19 @@ request('gift') assert(claims==0,"gift opening date enforced")
 giftOpen=true request('gift') assert(claims==1,"claim free opened gift")
 request('gift') assert(claims==1,"claimed gift never claimed again")
 print('Update 2 catalog, secret unlocks and free event request guards: all checks passed')
+do
+    local choose=assert(load("return function(self,io,now)\n"..block("        local function available(name)","        self.active={name=pick,").."return pick end"))()
+    local state={names={"mini","main","secret"},cursor=1,priority="mini",config={},retryAt={},resultGrace={},
+        remaining=function() return 0 end,nextDifficulty=function() return "Easy" end}
+    for _,n in ipairs(state.names) do state.config[n]={enabled=true} end
+    local api={rank=function(n) return ({secret=1,main=2,mini=3})[n] end}
+    assert(choose(state,api,10)=="secret")
+    state.retryAt.secret=20
+    assert(choose(state,api,10)=="main")
+    state.config.main.enabled=false
+    assert(choose(state,api,10)=="mini")
+    assert(choose(state,api,21)=="secret")
+end
 local callbacks,buttons,starts={},{},{}
 local function signal(k) return {Connect=function(_,f) callbacks[k]=f return {} end} end
 local now=0
@@ -76,7 +97,7 @@ step() assert(#starts==0)
 now=2 step() step() assert(#starts==1 and starts[1]=="Storm GodEasy")
 callbacks.NPCCooldown("Storm God",120)
 callbacks.BattleUpdate({NPCName="Storm God",Phase="ended",Winner="player"})
-step() assert(not env.manager.worldBusy(),"story gets next opportunity")
+step() assert(env.manager.worldBusy(),"next ready world target goes first")
 step() now=4 step() assert(starts[2]=="Golden AxeEasy")
 callbacks["Auto Fight OFF"]() step() assert(#starts==2)
 print("Ragnarok scheduling checks passed")

@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 107 then
+if old and old:GetAttribute("BuildVersion") == 108 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -110,13 +110,13 @@ manager.bossCatalog={
     {Name="King of Conquerors",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12860,4,-14000}},
     {Name="Divine Berserker",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12771,8,-14000}},
     {Name="Corrupted King",Map="Fuyuki City",Kind="Mini Bosses",Update2=true,Position={-12540,20,-14000}},
-    {Name="Wrathful Saiyan",Map="Namek",Kind="Bosses",Update2=true,Requires="Galactic Tyrant",Position={11133,-536,-4768}},
-    {Name="Firstborn of the Sage",Map="Forbidden Valley",Kind="Bosses",Update2=true,Requires="War Sovereign",Position={-2778,11,-674}},
-    {Name="The Golden Explorer",Map="Cloud Town",Kind="Bosses",Update2=true,Requires="Lightning God",Position={141,786,-7478}},
-    {Name="Moonless Reaper",Map="Hueco Mundo",Kind="Bosses",Update2=true,Requires="Illusion King",Position={-3292,-246,2619}},
-    {Name="Sorcerer Killer",Map="Shibuya",Kind="Bosses",Update2=true,Requires="King of Curses",Position={7061,-348,8524}},
-    {Name="Founder of Paths",Map="Liberio",Kind="Bosses",Update2=true,Requires="The Devil of Paradise",Position={29700,10,-36238}},
-    {Name="Corrupted Grail",Map="Fuyuki City",Kind="Bosses",Update2=true,Requires="King of Heroes",Position={-12560,-35,-14170}},
+    {Name="Wrathful Saiyan",Map="Namek",Kind="Secret Bosses",Update2=true,Requires="Galactic Tyrant",Position={11133,-536,-4768}},
+    {Name="Firstborn of the Sage",Map="Forbidden Valley",Kind="Secret Bosses",Update2=true,Requires="War Sovereign",Position={-2778,11,-674}},
+    {Name="The Golden Explorer",Map="Cloud Town",Kind="Secret Bosses",Update2=true,Requires="Lightning God",Position={141,786,-7478}},
+    {Name="Moonless Reaper",Map="Hueco Mundo",Kind="Secret Bosses",Update2=true,Requires="Illusion King",Position={-3292,-246,2619}},
+    {Name="Sorcerer Killer",Map="Shibuya",Kind="Secret Bosses",Update2=true,Requires="King of Curses",Position={7061,-348,8524}},
+    {Name="Founder of Paths",Map="Liberio",Kind="Secret Bosses",Update2=true,Requires="The Devil of Paradise",Position={29700,10,-36238}},
+    {Name="Corrupted Grail",Map="Fuyuki City",Kind="Secret Bosses",Update2=true,Requires="King of Heroes",Position={-12560,-35,-14170}},
 }
 
 -- Match the native BattleUI unlock check before scheduling secret targets.
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 107)
+gui:SetAttribute("BuildVersion", 108)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1012,9 +1012,9 @@ local bossPane=scrollPage("AutoBoss")
 do
     local row=make("Frame",bossPane,{Name="BossSubNavigation",Size=UDim2.new(1,-4,0,34),BackgroundTransparency=1}) row.LayoutOrder=5
     manager.ui.bossKindButtons={}
-    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"},{"World Boss","World Boss"}}) do
+    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"},{"Secret Bosses","Secret Boss"},{"World Boss","World Boss"}}) do
         local kind,label=spec[1],spec[2]
-        local b=button(row,label,UDim2.new((i-1)/3,(i-1)*2,0,0),UDim2.new(1/3,-2,1,0))
+        local b=button(row,label,UDim2.new((i-1)/4,(i-1)*2,0,0),UDim2.new(1/4,-2,1,0))
         b.Name="BossKindTab_"..kind manager.ui.bossKindButtons[kind]=b
         b.Activated:Connect(function()
             manager.bossView=manager.bossViews[kind]
@@ -1108,8 +1108,9 @@ do
     local specs={
         {"Hide Sync UI","HideBossSyncUIToggle","hide",display,0,2},
         {"Hide Battle UI","HideBattleUIToggle","battle",display,1,2},
-        {"Main","AutoBossToggle_Main","main",fight,0,2},
-        {"Mini","AutoBossToggle_Mini","mini",fight,1,2},
+        {"Main","AutoBossToggle_Main","main",fight,0,3},
+        {"Mini","AutoBossToggle_Mini","mini",fight,1,3},
+        {"Secret","AutoBossToggle_Secret","secret",fight,2,3},
     }
     for _,spec in ipairs(specs) do
         local label,key,kind,host,col,count=table.unpack(spec)
@@ -1128,7 +1129,7 @@ do
             manager.ui.hideBossSyncUI=toggle manager.ui.hideBossSyncState=value manager.ui.hideBossSyncThumb=thumb
             toggle.Activated:Connect(function() manager.hideBossSyncUI=not manager.hideBossSyncUI manager.refreshBossSyncVisibility() remember() end)
         else
-            local group=kind=="main" and "Bosses" or "Mini Bosses"
+            local group=kind=="main" and "Bosses" or kind=="secret" and "Secret Bosses" or "Mini Bosses"
             manager.ui.bossToggles[group]=toggle manager.ui.bossToggleStates[group]=value manager.ui.bossToggleThumbs[group]=thumb
             toggle.Activated:Connect(function()
                 if manager.bossKindsEnabled[group] then manager.stopBoss(group) else manager.startBoss(group) end
@@ -1139,8 +1140,9 @@ do
 end
 manager.bossViews={Bosses={kind="Bosses",map="All maps"},["Mini Bosses"]={kind="Mini Bosses",map="All maps"}}
 manager.bossViews["World Boss"]={kind="World Boss",map="Ragnarok"}
+manager.bossViews["Secret Bosses"]={kind="Secret Bosses",map="All maps"}
 manager.bossView=manager.bossViews.Bosses
-manager.bossKindsEnabled={Bosses=false,["Mini Bosses"]=false}
+manager.bossKindsEnabled={Bosses=false,["Mini Bosses"]=false,["Secret Bosses"]=false}
 manager.ui.bossRows={}
 manager.bossViewChoices=function()
     local choices={}
@@ -1187,6 +1189,7 @@ do
     choose.TextTruncate=Enum.TextTruncate.AtEnd
     local selected,previous
     manager.refreshSecretTravel=function()
+        row.Visible=manager.bossView.kind=="Secret Bosses"
         local map=manager.bossView.map
         if map~=previous then
             previous=map
@@ -1538,20 +1541,23 @@ return function(io)
             return self.config[name].enabled and (not io.enabled or io.enabled(name)) and self:nextDifficulty(name,true)~=nil and now>=(self.retryAt[name] or 0)
         end
         local pick
-        local hasMain=false
-        for _,name in ipairs(self.names) do if io.primary(name) and available(name) then hasMain=true break end end
-        if self.priority and (not hasMain or io.primary(self.priority)) and self.config[self.priority].enabled and (not io.enabled or io.enabled(self.priority)) then
+        local best=math.huge
+        for _,name in ipairs(self.names) do
+            local rank=io.rank(name)
+            if rank<best and available(name) then best=rank end
+        end
+        if self.priority and io.rank(self.priority)==best and available(self.priority) then
             local cd=self:remaining(self.priority)
             if (not cd or cd<=0) and now<(self.resultGrace[self.priority] or 0) then
                 self.status="Preparing "..self.priority.." / "..self:nextDifficulty(self.priority)
                 return
             end
-            if available(self.priority) then pick=self.priority end
+            pick=self.priority
         end
         if not pick then
             for offset=0,#self.names-1 do
                 local index=(self.cursor+offset-1)%#self.names+1
-                if (not hasMain or io.primary(self.names[index])) and available(self.names[index]) then pick=self.names[index] self.cursor=index%#self.names+1 break end
+                if io.rank(self.names[index])==best and available(self.names[index]) then pick=self.names[index] self.cursor=index%#self.names+1 break end
             end
         end
         if not pick then self.status="Waiting for cooldowns." return end
@@ -1588,7 +1594,7 @@ do
     end
     boss=newBossController({clock=os.clock,prepare=manager.prepareBossPreset,difficulties=manager.bossDifficulties,names=names,
         enabled=function(name) return manager.bossKindsEnabled[kinds[name]]==true and not manager.bossTargetBlockReason(name) end,
-        primary=function(name) return kinds[name]=="Bosses" end,
+        rank=function(name) return kinds[name]=="Secret Bosses" and 1 or kinds[name]=="Bosses" and 2 or 3 end,
         sync=function(name) assert(ports.FightUISync,"FightUISync unavailable"):FireServer(name) end,
         start=function(name,difficulty) assert(ports.StartBattle,"StartBattle unavailable"):FireServer(name,true,difficulty) end,
         slotAvailable=slotAvailable})
@@ -1609,6 +1615,7 @@ do
         end
         paint("Bosses",manager.bossKindsEnabled.Bosses==true)
         paint("Mini Bosses",manager.bossKindsEnabled["Mini Bosses"]==true)
+        paint("Secret Bosses",manager.bossKindsEnabled["Secret Bosses"]==true)
         if manager.refreshBossSyncVisibility then manager.refreshBossSyncVisibility() end
         if manager.refreshBattleVisibility then manager.refreshBattleVisibility() end
         if not busy then
@@ -1696,8 +1703,8 @@ do
     end
     function manager.stopBoss(kind)
         if kind then manager.bossKindsEnabled[kind]=false
-        else manager.bossKindsEnabled.Bosses=false manager.bossKindsEnabled["Mini Bosses"]=false end
-        if not manager.bossKindsEnabled.Bosses and not manager.bossKindsEnabled["Mini Bosses"] then generation=generation+1 boss:stop() bossSessionRunning=false end
+        else manager.bossKindsEnabled.Bosses=false manager.bossKindsEnabled["Mini Bosses"]=false manager.bossKindsEnabled["Secret Bosses"]=false end
+        if not manager.bossKindsEnabled.Bosses and not manager.bossKindsEnabled["Mini Bosses"] and not manager.bossKindsEnabled["Secret Bosses"] then generation=generation+1 boss:stop() bossSessionRunning=false end
         remember()
         refreshBoss()
     end
@@ -2194,7 +2201,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={update2={autoOmikuji=manager.update2.autoOmikuji,autoGift=manager.update2.autoGift},fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular},rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={update2={autoOmikuji=manager.update2.autoOmikuji,autoGift=manager.update2.autoGift},fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular},rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,secretMap=manager.bossViews["Secret Bosses"].map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={["Secret Bosses"]=manager.bossKindsEnabled["Secret Bosses"],Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2235,6 +2242,7 @@ do
         local maps={["All maps"]=true} for _,item in ipairs(manager.bossCatalog) do maps[item.Map]=true end
         manager.bossViews.Bosses.map=maps[selections.mainMap] and selections.mainMap or "All maps"
         manager.bossViews["Mini Bosses"].map=maps[selections.miniMap] and selections.miniMap or "All maps"
+        manager.bossViews["Secret Bosses"].map=maps[selections.secretMap] and selections.secretMap or "All maps"
         manager.bossView=manager.bossViews[selections.category] or manager.bossViews.Bosses
         for _,group in ipairs(manager.eggGroups) do if group.Key==selections.eggGroup then manager.eggKey=group.Key break end end
         manager.autoYamato=type(raw.misc)=="table" and raw.misc.autoYamato==true
@@ -2273,6 +2281,7 @@ do
         local activeKinds=type(raw.bossKindsEnabled)=="table" and raw.bossKindsEnabled or {}
         manager.bossKindsEnabled.Bosses=activeKinds.Bosses==true
         manager.bossKindsEnabled["Mini Bosses"]=activeKinds["Mini Bosses"]==true
+        manager.bossKindsEnabled["Secret Bosses"]=false
         manager.importBossPresets(type(raw.misc)=="table" and raw.misc.bossPresets)
 
         if manager.restoreWeatherPotion then manager.restoreWeatherPotion(type(raw.misc)=="table" and raw.misc.weatherPotion) end
@@ -2282,6 +2291,7 @@ do
         if manager.restoreExpedition then manager.restoreExpedition(type(raw.misc)=="table" and raw.misc.expedition) end
         if activeKinds.Bosses then manager.startBoss("Bosses") end
         if activeKinds["Mini Bosses"] then manager.startBoss("Mini Bosses") end
+        if activeKinds["Secret Bosses"] then manager.startBoss("Secret Bosses") end
         if manager.refreshBoss then manager.refreshBoss() end
         local incoming=type(raw.server)=="table" and raw.server or {}
         manager.serverOptions["Anti-AFK"]=incoming.antiAfk==true
@@ -7684,7 +7694,7 @@ end
     local function control(i,title)
         return button(row,title,UDim2.new(i/3,5,0,5),UDim2.new(1/3,-10,0,34))
     end
-    label(38,"Remote fights alternate with Story Boss. Teleport is manual.",worldHost)
+    label(38,"Priority: World > Secret > Main > Mini. Teleport is manual.",worldHost)
     local choose,level,run=control(0,mode),control(1,tier),control(2,"Auto Fight OFF")
     run.Name="WorldBossAutoFight"
     choose.Activated:Connect(function()
@@ -7747,7 +7757,6 @@ end
         end
     end)
     manager.worldBusy=function() return travel or active~=nil end
-    local yieldStory=false
     local function fightStep(occupied)
         if active and os.clock()>active.deadline then
             report.Text="No confirmation for "..active.name..". Auto Fight stopped."
@@ -7765,16 +7774,12 @@ end
             return
         end
         if not auto or travel or active or occupied then return end
-        if yieldStory then
-            yieldStory=false
-            if boss.running then return end
-        end
         if blocked() then report.Text="Paused for other activities." return end
         local targets=lineup()
         local waitFor=math.huge
         for _,name in ipairs(targets) do
             local left=(cooldown[name] or 0)-os.clock()
-            if left<=0 then yieldStory=true openRemote(name) return end
+            if left<=0 then openRemote(name) return end
             waitFor=math.min(waitFor,left)
         end
         report.Text=#targets==0 and "Waiting for Ragnarok." or ("Cooldown: "..math.ceil(waitFor).."s")
