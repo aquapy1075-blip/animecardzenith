@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 91 then
+if old and old:GetAttribute("BuildVersion") == 93 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -98,7 +98,45 @@ manager.bossCatalog={
     {Name="Predatory Maw",Map="Liberio",Kind="Mini Bosses"},
     {Name="Humanity's Blade",Map="Liberio",Kind="Mini Bosses"},
     {Name="Skyborne Predator",Map="Liberio",Kind="Mini Bosses"},
+    {Name="King of Heroes",Map="Fuyuki City",Kind="Bosses",Update2=true},
+    {Name="Spiked Brute",Map="Namek",Kind="Mini Bosses",Update2=true},
+    {Name="Vain Knight",Map="Namek",Kind="Mini Bosses",Update2=true},
+    {Name="Captain of the Force",Map="Namek",Kind="Mini Bosses",Update2=true},
+    {Name="Tide Curse",Map="Shibuya",Kind="Mini Bosses",Update2=true},
+    {Name="Mad Caster",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Cursed Spearman",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Witch of Betrayal",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Crimson Guardian",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="King of Conquerors",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Divine Berserker",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Corrupted King",Map="Fuyuki City",Kind="Mini Bosses",Update2=true},
+    {Name="Wrathful Saiyan",Map="Namek",Kind="Bosses",Update2=true,Requires="Galactic Tyrant"},
+    {Name="Firstborn of the Sage",Map="Forbidden Valley",Kind="Bosses",Update2=true,Requires="War Sovereign"},
+    {Name="The Golden Explorer",Map="Cloud Town",Kind="Bosses",Update2=true,Requires="Lightning God"},
+    {Name="Moonless Reaper",Map="Hueco Mundo",Kind="Bosses",Update2=true,Requires="Illusion King"},
+    {Name="Sorcerer Killer",Map="Shibuya",Kind="Bosses",Update2=true,Requires="King of Curses"},
+    {Name="Founder of Paths",Map="Liberio",Kind="Bosses",Update2=true,Requires="The Devil of Paradise"},
+    {Name="Corrupted Grail",Map="Fuyuki City",Kind="Bosses",Update2=true,Requires="King of Heroes"},
 }
+
+-- Match the native BattleUI unlock check before scheduling secret targets.
+function manager.bossTargetBlockReason(name)
+    for _,item in ipairs(manager.bossCatalog) do
+        if item.Name==name then
+            if item.Update2 and RS:GetAttribute("UPD2Hidden") then return "Update 2 unavailable on this server" end
+            if item.Requires then
+                local ok,clears=pcall(function() return HttpService:JSONDecode(player:GetAttribute("DifficultyBeaten") or "{}") end)
+                if ok and type(clears)=="table" then
+                    for _,diff in ipairs({"Hard","Extreme","Nightmare","Death"}) do
+                        if clears[item.Requires.."_"..diff] then return nil end
+                    end
+                end
+                return "Requires "..item.Requires.." / Hard or higher"
+            end
+            return nil
+        end
+    end
+end
 
 local themes={
     ["Kamio Mint"]={bg='0C0D10',side='111216',panel='16171C',row='212329',text='F1F4F7',muted='C2C7D0',accent='41F6B4',line='272930',selected='14332B',selectedText='F1F4F7',mint='41F6B4',gold='FFD47A',rose='FFA4BE',violet='C1AAFF'},
@@ -319,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 91)
+gui:SetAttribute("BuildVersion", 93)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -642,6 +680,8 @@ local weatherPane=scrollPage("Weather")
 manager.ui.guildPane=scrollPage("Guild")
 manager.ui.traitPane=scrollPage("Traits")
 manager.ui.fishingPane=scrollPage("Fishing")
+manager.ui.eventsPane=scrollPage("Events")
+manager.update2={autoOmikuji=false,autoGift=false}
 manager.fishingRarities={"Common","Uncommon","Rare","Epic","Legendary","Mythic","Exotic"}
 function manager.normalizeFishingRarities(raw)
     if type(raw)~="table" then return {Mythic=true,Exotic=true} end
@@ -1468,7 +1508,7 @@ do
         return used<(player:GetAttribute("ExtraBattleSlot") and 4 or 3)
     end
     boss=newBossController({clock=os.clock,prepare=manager.prepareBossPreset,difficulties=manager.bossDifficulties,names=names,
-        enabled=function(name) return manager.bossKindsEnabled[kinds[name]]==true end,
+        enabled=function(name) return manager.bossKindsEnabled[kinds[name]]==true and not manager.bossTargetBlockReason(name) end,
         primary=function(name) return kinds[name]=="Bosses" end,
         sync=function(name) assert(ports.FightUISync,"FightUISync unavailable"):FireServer(name) end,
         start=function(name,difficulty) assert(ports.StartBattle,"StartBattle unavailable"):FireServer(name,true,difficulty) end,
@@ -1521,7 +1561,7 @@ do
             local remaining=nextDiff and boss:remaining(name,nextDiff)
             local description=remaining==nil and "Not synced" or remaining>0 and ("Cooldown: "..math.ceil(remaining).."s") or "Ready"
             if boss.active and boss.active.name==name then description=({syncing="Syncing",starting="Starting",fighting="In battle"})[boss.active.phase] or "Waiting" end
-            row.timer.Text=description..(nextDiff and (" / "..nextDiff) or "")
+            row.timer.Text=manager.bossTargetBlockReason(name) or description..(nextDiff and (" / "..nextDiff) or "")
             row.timer.TextColor3=remaining and remaining>0 and C.gold or C.muted
         end
         manager.ui.bossTargets.Text=selectedCount.." selected  v"
@@ -2437,6 +2477,7 @@ return function(ctx)
     local fightNames={"Ego Prince","Hungry Warrior","Galactic Tyrant","Rogue Shinobi","Fox Vessel","War Sovereign","Ball Priest","Sky Knight","Iron Priest","Airhead Priest","Lightning God","Savage Panther","Cifer","Hollow Gunslinger","Illusion King","Volcano Curse","Brain Sorcerer","Soul Shaper","King of Curses","Walking Arsenal","Crystal Architect","Dreadnought","Predatory Maw","Humanity's Blade","Skyborne Predator","The Devil of Paradise","Evolved Heavenly Demon","Evolved Hell Angel","Freedom Titan","Evolved Cape Warrior","Evolved Battle Maniac","Evolved War Sovereign","Evolved Mind Weaver","Evolved Cursed Weapon Master","BattleNPC"}
     local excluded={}
     local function norm(s) return (tostring(s):lower():gsub("[^%w]","")):gsub("npc$","") end
+    for _,item in ipairs(manager.bossCatalog) do fightNames[#fightNames+1]=item.Name end
     for _,name in ipairs(fightNames) do excluded[norm(name)]=true end
     local function children(obj)
         return obj and obj:GetDescendants() or {}
@@ -2864,7 +2905,7 @@ do
         for name,build in pairs(manager.loadouts) do builds[name]=pack(unpackBuild(build)) end
         local weather={}
         for _,name in ipairs(manager.weatherCatalog or {}) do if manager.weatherSelected[name] then weather[#weather+1]=name end end
-        return {version=3,misc={fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
+        return {version=3,misc={update2={autoOmikuji=manager.update2.autoOmikuji,autoGift=manager.update2.autoGift},fishing={enabled=manager.fishing.enabled,advance=manager.fishing.advance,autoUpgrade=manager.fishing.autoUpgrade,upgradeChoices=manager.fishing.upgradeChoices,keepFish=manager.fishing.keepFish,keepRarities=manager.normalizeFishingRarities(manager.fishing.keepRarities)},bossPresets={regular=manager.bossPresets.regular,christmas=manager.bossPresets.christmas},remoteChristmas=manager.xmasBoss,silent=manager.exportSilent(),rareCards=manager.exportRare and manager.exportRare() or nil,eggESP=manager.eggESPEnabled==true,autoYamato=manager.autoYamato,autoGateway=manager.autoGateway,gatewayMinFloor=manager.gatewayMinFloor,gatewayChoice=manager.gatewayChoice,gatewayWebhook=manager.gatewayWebhook,weatherSelected=weather,weatherPotion=manager.exportWeatherPotion and manager.exportWeatherPotion() or nil,autoEndInfinite=manager.exportAutoEndInfinite and manager.exportAutoEndInfinite() or nil,autoTower=manager.exportAutoTower and manager.exportAutoTower() or nil,autoRaid=manager.exportAutoRaid and manager.exportAutoRaid() or nil,expedition=manager.exportExpedition and manager.exportExpedition() or nil},selections={mainMap=manager.bossViews.Bosses.map,miniMap=manager.bossViews["Mini Bosses"].map,category=manager.bossView.kind,eggGroup=manager.eggKey},bossKindsEnabled={Bosses=manager.bossKindsEnabled.Bosses,["Mini Bosses"]=manager.bossKindsEnabled["Mini Bosses"]},hideBossSyncUI=manager.hideBossSyncUI,hideBattleUI=manager.hideBattleUI,loadouts=builds,active=manager.active,theme=themeName,opacity=opacity,geometry=copyGeometry(geometry),boss=boss:exportConfig(),server={antiAfk=manager.serverOptions["Anti-AFK"],autoExecute=manager.serverOptions["Auto Execute After Hop"],autoReconnect=manager.serverOptions["Auto Reconnect"]}}
     end
     remember=function() session.current=snapshot() end
     local function message(value)
@@ -2915,6 +2956,7 @@ do
         manager.fishing.upgradeChoices=manager.normalizeFishingUpgradeChoices(type(fishing)=="table" and fishing.upgradeChoices or nil)
         manager.fishing.keepFish=type(fishing)=="table" and fishing.keepFish==true
         manager.fishing.keepRarities=manager.normalizeFishingRarities(type(fishing)=="table" and fishing.keepRarities or nil)
+        if manager.importUpdate2 then manager.importUpdate2(type(raw.misc)=="table" and raw.misc.update2) end
         if manager.refreshFishing then manager.refreshFishing() end
         if manager.refreshYamato then manager.refreshYamato() end
         manager.autoGateway=type(raw.misc)=="table" and raw.misc.autoGateway==true
@@ -3357,6 +3399,7 @@ render = function()
     manager.ui.guildPane.Visible=nav.page=="Guild"
     manager.ui.traitPane.Visible=nav.page=="Traits"
     manager.ui.fishingPane.Visible=nav.page=="Fishing"
+    manager.ui.eventsPane.Visible=nav.page=="Events"
     infinitePane.Visible=nav.page=="Infinite"
     configPane.Visible=nav.page=="Config"
     appearancePane.Visible=nav.page=="Settings"
@@ -3457,11 +3500,11 @@ title.Activated:Connect(function()
 end)
 nav.groups = {
     {name="FARMING", tabs={"Auto Boss","Raid","Infinite"}},
-    {name="WORLD", tabs={"Guild","Weather","Fishing","Traits"}},
+    {name="WORLD", tabs={"Guild","Weather","Fishing","Events","Traits"}},
     {name="SYSTEM", tabs={"Skill Tree","Misc","Config","Settings"}},
 }
 local navCaptionLabels={["Auto Boss"]="Boss"}
-local navGlyphKinds={["Auto Boss"]="Boss",Raid="Dungeon",Infinite="Infinite",Guild="Guild",Weather="EX",Fishing="Fishing",Traits="Hardcore",["Skill Tree"]="EX",Misc="Hunt",Config="Config",Settings="Settings"}
+local navGlyphKinds={["Auto Boss"]="Boss",Raid="Dungeon",Infinite="Infinite",Guild="Guild",Weather="EX",Fishing="Fishing",Events="Boss",Traits="Hardcore",["Skill Tree"]="EX",Misc="Hunt",Config="Config",Settings="Settings"}
 local function arrangeRail()
     local y=4
     for _,group in ipairs(nav.groups) do
@@ -3836,6 +3879,7 @@ applySearch=function()
     elseif nav.page=="Weather" then active[weatherPane]=true
     elseif nav.page=="Infinite" then active[infinitePane]=true
     elseif nav.page=="Fishing" then active[manager.ui.fishingPane]=true
+    elseif nav.page=="Events" then active[manager.ui.eventsPane]=true
     elseif nav.page=="Traits" then active[manager.ui.traitPane]=true
     elseif nav.page=="Misc" then
         if nav.misc=="NPCs" then active[miscPane]=true
@@ -4730,7 +4774,7 @@ end
 do
     -- WeatherUI receives WeatherSync(Active, Name, TimeRemaining). Only a new
     -- selected active name sends an alert; countdown refreshes stay silent.
-    manager.weatherCatalog={"Rain","Snow","Sandstorm","Infinite Tsukuyomi","Brainstorm","Eclipse","Midnight","Acid Rain","Bloom","Ash Fall","Nightmare","Psychic Storm","Urban Legend","Containment Breach","Novel","Manga","Great Cataclysm"}
+    manager.weatherCatalog={"Rain","Snow","Sandstorm","Infinite Tsukuyomi","Brainstorm","Eclipse","Midnight","Acid Rain","Bloom","Ash Fall","Nightmare","Psychic Storm","Urban Legend","Containment Breach","Novel","Manga","Great Cataclysm","Apotheosis","Grand Order"}
     local allowed={}
     for _,name in ipairs(manager.weatherCatalog) do allowed[name]=true end
     local currentName=player:GetAttribute("CurrentWeather")
@@ -7821,6 +7865,187 @@ function manager.initTraits()
     manager.loadTraitCards=function() if #cards==0 then requestCards() end end
     refresh()
 end
+(function()
+    local pane=manager.ui.eventsPane
+    local options=manager.update2
+    local busy=false
+    local nextCheck=0
+    local nextDraw,nextGift=0,0
+    local info,gift={},{}
+    local games={"Hanetsuki","Mochitsuki","Fukuwarai","Kingyo"}
+    local gameInfo={}
+    local function loadData(name)
+        local module=RS:FindFirstChild(name)
+        local ok,value=pcall(function() return module and require(module) end)
+        return ok and type(value)=="table" and value or {}
+    end
+    local festival=loadData("FestivalData")
+    local ragnarok=loadData("RagnarokBossData")
+    local function available(method)
+        if RS:GetAttribute("UPD2Hidden") or type(festival[method])~="function" then return false end
+        local ok,value=pcall(festival[method])
+        return ok and value==true
+    end
+    local function ask(name,action,arg)
+        local port=RS:FindFirstChild(name)
+        if not port or not port:IsA("RemoteFunction") then return {Msg=name.." unavailable."} end
+        local ok,result=pcall(function() return port:InvokeServer(action,arg) end)
+        return ok and type(result)=="table" and result or {Msg=name.." request failed."}
+    end
+    local function label(height,value)
+        local row=panelRow(pane,height)
+        local out=text(row,value,UDim2.fromOffset(10,5),UDim2.new(1,-20,1,-10),12)
+        out.TextWrapped=true
+        return out
+    end
+    local function decode(value)
+        local ok,result=pcall(function() return HttpService:JSONDecode(value or "[]") end)
+        return ok and type(result)=="table" and result or {}
+    end
+    local function timeLeft(stamp)
+        local left=math.max(0,math.ceil((tonumber(stamp) or 0)-workspace:GetServerTimeNow()))
+        return ("%dh %02dm"):format(math.floor(left/3600),math.floor(left/60)%60)
+    end
+    panelLabel(pane,"First Dawn / New Year")
+    local state=label(44,"Checking event availability...")
+    local shrine=label(44,"Omikuji: open Events or enable Auto Free Omikuji to refresh.")
+    local giftLabel=label(38,"New Year gift: checking opening time...")
+    local feedback=label(44,"Auto options start OFF. Free draws and free gift only.")
+    local toggles={}
+    local function toggle(caption,key)
+        local row=panelRow(pane,44)
+        text(row,caption,UDim2.fromOffset(10,5),UDim2.new(1,-100,1,-10),13)
+        local b=button(row,"OFF",UDim2.new(1,-80,0,6),UDim2.fromOffset(70,32))
+        b.Name="Events_"..key
+        toggles[key]=b
+        b.Activated:Connect(function()
+            options[key]=not options[key]
+            manager.refreshUpdate2() nextCheck=0 nextDraw=0 nextGift=0 remember()
+        end)
+    end
+    function manager.refreshUpdate2()
+        for key,b in pairs(toggles) do
+            b.Text=options[key] and "ON" or "OFF"
+            b:SetAttribute("ToggleState",options[key])
+            b.TextColor3=options[key] and C.accent or C.muted
+        end
+    end
+    function manager.importUpdate2(raw)
+        options.autoOmikuji=type(raw)=="table" and raw.autoOmikuji==true
+        options.autoGift=type(raw)=="table" and raw.autoGift==true
+        nextCheck=0 nextDraw=0 nextGift=0 manager.refreshUpdate2()
+    end
+    toggle("Auto Free Omikuji (daily + S-rank bonus)","autoOmikuji")
+    toggle("Auto Claim New Year Gift","autoGift")
+    local function request(action,automatic)
+        if busy then return end
+        busy=true
+        task.spawn(function()
+            if action=="draw" then
+                if available("isActive") then
+                    info=ask("Omikuji","info")
+                    if alive and (not automatic or options.autoOmikuji) and not info.Msg and (tonumber(info.Left) or 0)>0 then
+                        local result=ask("Omikuji","draw")
+                        if alive then feedback.Text=result.Msg or ("Omikuji: "..tostring(result.Fortune or "draw completed")) end
+                        info=ask("Omikuji","info")
+                    elseif alive then feedback.Text=info.Msg or "No free draws left. Earn an S rank for the bonus draw." end
+                elseif alive then feedback.Text="Festival draws are not active on this server." end
+            elseif action=="gift" then
+                if available("giftOpen") then
+                    gift=ask("FestivalShop","gift")
+                    if alive and (not automatic or options.autoGift) and gift.Claimed==false then
+                        gift=ask("FestivalShop","claimGift")
+                        if alive then feedback.Text=gift.Msg or (gift.Claimed and "New Year gift claimed." or "Gift not claimed.") end
+                    end
+                elseif alive then feedback.Text="New Year gift has not opened, or the event has ended." end
+            else
+                if available("isActive") then
+                    info=ask("Omikuji","info")
+                    for _,name in ipairs(games) do
+                        if not alive then break end
+                        gameInfo[name]=ask("FestivalGame","info",name)
+                    end
+                end
+                if available("isLive") and alive then gift=ask("FestivalShop","gift") end
+            end
+            busy=false
+            if action=="info" then nextCheck=os.clock()+60 end
+            if action=="draw" then nextDraw=os.clock()+60 end
+            if action=="gift" then nextGift=os.clock()+60 end
+        end)
+    end
+    actions(pane,{{"Draw Free Omikuji",function() request("draw") end},{"Claim Free Gift",function() request("gift") end},{"Refresh",function() request("info") end}})
+    panelLabel(pane,"Festival games")
+    local gameStatus={}
+    for _,name in ipairs(games) do
+        local row=panelRow(pane,46)
+        gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-100,1,-10),12)
+        local visit=button(row,"Visit",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
+        visit.Activated:Connect(function()
+            if not available("isActive") then feedback.Text="Festival games are not active." return end
+            if manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or (boss and (boss.running or boss.active)) then
+                feedback.Text="Stop Auto Fishing / Auto Boss and return to the lobby before visiting." return
+            end
+            local lobby=workspace:FindFirstChild("NewLobby")
+            local host=lobby and lobby:FindFirstChild("Festival")
+            for _,booth in ipairs(host and host:GetChildren() or {}) do
+                local point=booth:FindFirstChild("PromptPoint")
+                if booth:GetAttribute("Game")==name and point and point:IsA("BasePart") then
+                    local ok=pcall(manager.moveToPoint,point.Position,booth)
+                    feedback.Text=ok and ("At "..name..". Use Play to start the native game.") or "Character not ready."
+                    return
+                end
+            end
+            feedback.Text="Booth not loaded. Visit the Festival in the lobby first."
+        end)
+    end
+    panelLabel(pane,"Ragnarok")
+    local bossStatus=label(64,"Waiting for server event state...")
+    local trials=label(64,"Trials: waiting...")
+    label(44,"Ragnarok combat automation is not enabled here. This panel tracks the live boss, luck bar and trials.")
+    function manager.update2Step()
+        if not alive then return end
+        local active=available("isActive")
+        local live=available("isLive")
+        state.Text=(active and "Festival active" or live and "Festival shop only" or "Festival closed / unavailable").." | Tickets: "..tostring(player:GetAttribute("FestivalTickets") or 0)
+        if active and type(festival.EndsAt)=="number" then state.Text=state.Text.." | Ends in "..timeLeft(festival.EndsAt) end
+        shrine.Text=info.Msg or ("Omikuji free draws: "..tostring(info.Left or "?").." | Great: "..string.format("%.1f%%",(tonumber(info.Chance) or 0)*100).." | Guuji: "..(info.Unlocked and "Unlocked" or "Locked"))
+        giftLabel.Text=gift.Claimed and "New Year gift: claimed" or available("giftOpen") and "New Year gift: available" or ("New Year gift opens in "..timeLeft(festival.NYEGiftOpensAt))
+        if not live then giftLabel.Text="New Year gift: event closed / unavailable" end
+        for _,name in ipairs(games) do
+            local item=gameInfo[name] or {}
+            gameStatus[name].Text=name.." | Ranked left: "..tostring(item.Left or "?").." | Best: "..tostring(item.Best or "?")
+        end
+        local current=RS:GetAttribute("RagnarokBoss")
+        local detail=type(ragnarok.BOSSES)=="table" and ragnarok.BOSSES[current]
+        local bar=tonumber(ragnarok.BAR) or 1
+        local damage=tonumber(RS:GetAttribute("RagnarokBarDamage")) or 0
+        local minis=detail and type(detail.Minis)=="table" and table.concat(detail.Minis,", ") or "Waiting for boss"
+        bossStatus.Text=(type(current)=="string" and current~="" and (current.." | Ends in "..timeLeft(RS:GetAttribute("RagnarokBossEnds"))) or ("Next: "..tostring(RS:GetAttribute("RagnarokNextBoss") or "?").." in "..timeLeft(RS:GetAttribute("RagnarokNextAt")))).."\nLuck bar: "..string.format("%.1f%%",math.clamp(damage/math.max(1,bar)*100,0,100)).." | Minis: "..minis
+        local cleared={}
+        for key,value in pairs(decode(player:GetAttribute("RagnarokTrialsDone"))) do cleared[type(key)=="number" and value or key]=value end
+        local lines={}
+        for _,item in ipairs(decode(RS:GetAttribute("RagnarokTrials"))) do
+            if type(item)=="table" then lines[#lines+1]=tostring(item.Name or item.Spot or "Trial").." G"..tostring(item.Grade or "?")..(cleared[item.Name] and " [cleared]" or " [open]") end
+        end
+        trials.Text=#lines>0 and table.concat(lines," | ") or "No active trials. Watch for the boss at 50% and 25% HP."
+        if not busy then
+            if options.autoOmikuji and active and os.clock()>=nextDraw then
+                -- Refresh eligibility on the server before every automatic free draw.
+                request("draw",true)
+            elseif options.autoGift and available("giftOpen") and not gift.Claimed and os.clock()>=nextGift then request("gift",true)
+            elseif pane.Visible and window.Visible and os.clock()>=nextCheck then request("info") end
+        end
+    end
+    manager.refreshUpdate2()
+    task.spawn(function()
+        while alive do
+            local ok,err=pcall(manager.update2Step)
+            if not ok and alive then feedback.Text="Event status error: "..tostring(err):sub(1,90) end
+            task.wait(2)
+        end
+    end)
+end)()
 manager.initTraits()
 manager.initialize()
 manager.refreshServerServices()
