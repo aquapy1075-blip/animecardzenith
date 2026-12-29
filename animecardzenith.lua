@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 96 then
+if old and old:GetAttribute("BuildVersion") == 101 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 96)
+gui:SetAttribute("BuildVersion", 101)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -4120,11 +4120,46 @@ do
         end
         if manager.serverOptions["Auto Reconnect"] then monitor() end
     end
-    if player.Idled then connections[#connections+1]=player.Idled:Connect(function()
-        if not alive or not manager.serverOptions["Anti-AFK"] then return end
-        local success=pcall(function() game:GetService("VirtualUser"):CaptureController() game:GetService("VirtualUser"):ClickButton2(Vector2.new(0,0)) end)
-        show(success and "Anti-AFK input sent." or "Anti-AFK unavailable in this executor.")
-    end) end
+    local nextPulse,pending,closed=0,false,false
+    local function pulse(idled)
+        if closed or not alive or pending or not manager.serverOptions["Anti-AFK"] then return end
+        if not idled and os.clock()<nextPulse then return end
+        pending=true
+        local received=false
+        local listener=UIS.InputBegan:Connect(function(input)
+            if input.KeyCode==Enum.KeyCode.F15 then received=true end
+        end)
+        local ok=pcall(function()
+            local vim=game:GetService("VirtualInputManager")
+            vim:SendKeyEvent(true,Enum.KeyCode.F15,false,game)
+            task.wait(.08)
+            vim:SendKeyEvent(false,Enum.KeyCode.F15,false,game)
+        end)
+        task.wait(.25)
+        listener:Disconnect()
+        pending=false
+        if closed or not alive or not manager.serverOptions["Anti-AFK"] then return end
+        nextPulse=os.clock()+(ok and received and 60 or 15)
+        if ok and received then
+            gui:SetAttribute("AntiAfkConfirmed",(gui:GetAttribute("AntiAfkConfirmed") or 0)+1)
+        else
+            pcall(function()
+                local user=game:GetService("VirtualUser")
+                user:CaptureController()
+                user:Button2Down(Vector2.zero,workspace.CurrentCamera.CFrame)
+                task.wait(.1)
+                user:Button2Up(Vector2.zero,workspace.CurrentCamera.CFrame)
+            end)
+        end
+    end
+    if player.Idled then connections[#connections+1]=player.Idled:Connect(function() pulse(true) end) end
+    gui.Destroying:Connect(function() closed=true end)
+    task.defer(function()
+        while alive and not closed do
+            if manager.serverOptions["Anti-AFK"] then pulse(false) else nextPulse=0 end
+            task.wait(2)
+        end
+    end)
     if player.OnTeleport then connections[#connections+1]=player.OnTeleport:Connect(function(state)
         if not alive or not manager.serverOptions["Auto Execute After Hop"] or queued then return end
         if state~=Enum.TeleportState.Started and state~=Enum.TeleportState.InProgress then return end
@@ -7128,6 +7163,7 @@ end
         return manager.enteringGate or (id and id~=manager.expiredGate) or (manager.gateQueued and manager.gateQueued())
     end
     local function wantsFish()
+        if manager.festivalBusy and manager.festivalBusy() then return false end
         local id=player:GetAttribute("InRaid")
         if id and (not manager.autoRaid or not manager.autoRaid.enabled or manager.autoRaid.raid~=id) then return false end
         return options.enabled and areas and request and os.clock()>=pausedUntil and (tonumber(player:GetAttribute("FishingEnergy")) or 0)>0
@@ -7948,7 +7984,7 @@ end
                         local result=ask("Omikuji","draw")
                         if alive then feedback.Text=result.Msg or ("Omikuji: "..tostring(result.Fortune or "draw completed")) end
                         info=ask("Omikuji","info")
-                    elseif alive then feedback.Text=info.Msg or "No free draws left. Earn an S rank for the bonus draw." end
+                    elseif alive and not automatic then feedback.Text=info.Msg or "No free draws left. Earn an S rank for the bonus draw." end
                 elseif alive then feedback.Text="Festival draws are not active on this server." end
             elseif action=="gift" then
                 if available("giftOpen") then
@@ -7978,56 +8014,227 @@ end
     panelLabel(pane,"Festival games")
     local gameStatus={}
     local visiting=false
+    manager.festivalBusy=function()
+        local screen=playerGui:FindFirstChild("FestivalGameGui")
+        return visiting or (screen and screen.Enabled)
+    end
     local auto,travel,active=false,false,nil
-    local function startPractice(name)
-        local deadline=os.clock()+8
-        repeat
-            task.wait(.12)
-            if not alive then return end
-            local screen=playerGui:FindFirstChild("FestivalGameGui")
-            if screen and screen.Enabled then
-                local title,play
-                for _,node in ipairs(screen:GetDescendants()) do
-                    if node:IsA("TextLabel") then
-                        if node.Text:lower():find(name:lower(),1,true) then title=true end
-                        if node.Text=="Practice" then play=node:FindFirstAncestorWhichIsA("TextButton") end
+    local qualified,rankButtons,lastMenu={},{},{}
+
+    local cancel=false
+    local function stopped() return cancel end
+    local function playNotes(f,name)
+        local input=game:GetService("VirtualInputManager")
+        local function tap(key)
+            input:SendKeyEvent(true,key,false,game)
+            input:SendKeyEvent(false,key,false,game)
+        end
+        local startedHand=false
+        local lane,seen,started=2,{},false
+        local deadline=os.clock()+450
+        while alive and not stopped() and f.Enabled and os.clock()<deadline do
+            game:GetService("RunService").Heartbeat:Wait()
+            local target,best=nil,math.huge
+            for _,v in ipairs(f:GetDescendants()) do
+                if v:IsA("TextLabel") and v.Text=="Practice" and started then return end
+                if v:IsA("Frame") and not seen[v] and v.Visible then
+                    if name=="Hanetsuki" and v.ZIndex==6 and math.abs(v.Position.Y.Scale-.73)<.001 and v:FindFirstChildOfClass("UIStroke") then
+                        local size=v.Size.X.Offset
+                        if size>65 and size<best then target,best=v,size end
+                    elseif name=="Mochitsuki" and v.ZIndex==9 and v.Size.X.Offset==38 and v.Position.Y.Offset==66 and not v:FindFirstChildOfClass("TextLabel") then
+                        local x=v.Position.X.Offset
+                        if x>370 and x<best then target,best=v,x end
                     end
                 end
-                if title and play and play.Visible and type(getconnections)=="function" then
-                    for _,connection in ipairs(getconnections(play.Activated)) do
-                        if type(connection.Function)=="function" then
-                            task.spawn(connection.Function)
-                            task.wait(.7)
-                            feedback.Text=play:IsDescendantOf(screen) and "Waiting for Practice..." or name.." Practice selected."
-                            return
+            end
+            if target then
+                started=true
+                if name=="Hanetsuki" then
+                    local x=target.Position.X.Scale
+                    local hand=f:FindFirstChild("Hand",true)
+                    if hand and not startedHand then
+                        local hx=hand.Position.X.Scale
+                        lane=hx<.4 and 1 or hx>.6 and 3 or 2
+                        startedHand=true
+                    end
+                    local goal=x<.4 and 1 or x>.6 and 3 or 2
+                    if goal~=lane then
+                        tap(goal>lane and Enum.KeyCode.D or Enum.KeyCode.A)
+                        lane=lane+(goal>lane and 1 or -1)
+                    elseif best<=107 then seen[target]=true tap(Enum.KeyCode.Space) end
+                elseif best<=404 then seen[target]=true tap(Enum.KeyCode.Space) end
+            end
+        end
+    end
+    local function playPointer(f,name)
+        local vim=game:GetService("VirtualInputManager")
+        local board=f:FindFirstChild(name,true)
+        if not board then return end
+        local function running() return alive and not cancel and f.Enabled and board:IsDescendantOf(f) end
+        local function move(x,y)
+            local pos=board.AbsolutePosition+game:GetService("GuiService"):GetGuiInset()+Vector2.new(x,y)*(board.AbsoluteSize.X/1120)
+            vim:SendMouseMoveEvent(math.round(pos.X),math.round(pos.Y),game)
+        end
+        local deadline=os.clock()+75
+        if name=="Fukuwarai" then
+            local goals={}
+            for _,v in ipairs(board:GetDescendants()) do
+                if v:IsA("Frame") and v.ZIndex==5 and v.Size==UDim2.new() then
+                    table.insert(goals,{v.Position.X.Offset,v.Position.Y.Offset,v.Rotation})
+                end
+            end
+            local i=1
+            while running() and os.clock()<deadline do
+                task.wait(.03)
+                local block
+                for _,v in ipairs(board:GetChildren()) do
+                    if v:IsA("Frame") and v.ZIndex==22 and v.Size==UDim2.new() then block=v break end
+                end
+                local goal=goals[i]
+                if block and goal and running() then
+                    local delta=(goal[3]-block.Rotation+180)%360-180
+                    if math.abs(delta)>4 then
+                        local key=delta>0 and Enum.KeyCode.E or Enum.KeyCode.Q
+                        vim:SendKeyEvent(true,key,false,game)
+                        task.wait(math.min(.5,math.abs(delta)/150))
+                        vim:SendKeyEvent(false,key,false,game)
+                    else
+                        for j=1,5 do move(goal[1]+j%2,goal[2]) task.wait() end
+                        if running() and block.Parent and math.abs(block.Position.X.Offset-goal[1])<6 and math.abs(block.Position.Y.Offset-goal[2])<6 then
+                            for _,v in ipairs(board:GetDescendants()) do
+                                if v:IsA("TextLabel") and v.Text=="Place" then
+                                    local btn=v:FindFirstAncestorWhichIsA("TextButton")
+                                    if btn then
+                                        for _,c in ipairs(getconnections(btn.Activated)) do
+                                            if c.Function then task.spawn(c.Function) break end
+                                        end
+                                    end
+                                    break
+                                end
+                            end
+                            task.wait(.6)
+                            if not block.Parent then i=i+1 end
                         end
                     end
                 end
             end
+        else
+            local started=os.clock()
+            local used={}
+            while running() and os.clock()<deadline do
+                task.wait(.04)
+                local fish,priority=nil,0
+                for _,v in ipairs(board:GetChildren()) do
+                    if v:IsA("Frame") and v.ZIndex==3 and (used[v] or 0)<2 then
+                        local weight=({[170]=4,[200]=3,[180]=2,[150]=1})[v.Size.X.Offset]
+                        local pic=v:FindFirstChildWhichIsA("ImageLabel",true)
+                        if weight and weight>priority and pic and pic.ImageTransparency<.15 and (weight==4 or os.clock()-started>58) then
+                            fish,priority=v,weight
+                        end
+                    end
+                end
+                if fish and running() then
+                    used[fish]=(used[fish] or 0)+1
+                    move(fish.Position.X.Offset,fish.Position.Y.Offset)
+                    vim:SendKeyEvent(true,Enum.KeyCode.ButtonA,false,game)
+                    local release=os.clock()+.38
+                    repeat
+                        task.wait()
+                        if running() and fish.Parent then move(fish.Position.X.Offset,fish.Position.Y.Offset) end
+                    until not running() or os.clock()>=release
+                    vim:SendKeyEvent(false,Enum.KeyCode.ButtonA,false,game)
+                    task.wait(.3)
+                end
+            end
+        end
+        task.wait(1)
+    end
+    local function round(f,name,ranked)
+        local start,expected
+        for _,node in ipairs(f:GetDescendants()) do
+            if node:IsA("TextLabel") and node.Visible then
+                local label=node.Text
+                if label:lower():find(name:lower(),1,true) or lastMenu[name]==node then expected=true end
+                if (not ranked and label=="Practice") or (ranked and (label:match("^Ranked run%s+%([1-9]%d* left%)$") or label:match("^Ranked again%s+%([1-9]%d* left%)$"))) then
+                    start=node:FindFirstAncestorWhichIsA("TextButton")
+                end
+            end
+        end
+        if not expected or not start or not start.Visible or not f.Enabled then return false end
+        if ranked and not qualified[name] then return false end
+        for _,c in ipairs(getconnections(start.Activated)) do
+            if type(c.Function)=="function" then
+                if cancel or not alive then return false end
+                feedback.Text=name..(ranked and " | Playing Ranked" or " | Playing Practice")
+                task.spawn(c.Function)
+                task.wait(.8)
+                local waitUntil=os.clock()+8
+                while ranked and alive and not cancel and f.Enabled and start:IsDescendantOf(f) and os.clock()<waitUntil do task.wait(.05) end
+                if not alive or cancel then return true end
+                if not f.Enabled or start:IsDescendantOf(f) then feedback.Text="Start not confirmed. Check the game menu." return true end
+                if name=="Fukuwarai" or name=="Kingyo" then playPointer(f,name) else playNotes(f,name) end
+                if cancel or not alive then return true end
+                local grade,practice,finished
+                local deadline=os.clock()+10
+                repeat
+                    task.wait(.15)
+                    for _,v in ipairs(f:GetDescendants()) do
+                        if v:IsA("TextLabel") and v.Text=="Practice" then lastMenu[name]=v finished=true break end
+                    end
+                until finished or not f.Enabled or cancel or not alive or os.clock()>deadline
+                if not finished then return true end
+                for _,v in ipairs(f:GetDescendants()) do
+                    if v:IsA("TextLabel") then
+                        if v.Text:find("Practice run",1,true) then practice=true end
+                        if v.Text=="Fail" or v.Text:match("^[SABCD]$") then grade=v.Text end
+                    end
+                end
+                if not ranked then qualified[name]=practice and grade=="S" end
+                rankButtons[name].Text=qualified[name] and "Ranked" or "Need S"
+                feedback.Text=name.." | "..(grade or "No result")..(qualified[name] and " | Ranked ready" or " | Practice S required")
+                nextCheck=0
+                return true
+            end
+        end
+        return false
+    end
+    actions(pane,{{"Stop auto play",function() cancel=true feedback.Text="Auto play stopped." end}})
+    local function startPractice(name,ranked)
+        local deadline=os.clock()+8
+        repeat
+            task.wait(.12)
+            if not alive or cancel then return end
+            local screen=playerGui:FindFirstChild("FestivalGameGui")
+            if screen and screen.Enabled and round(screen,name,ranked) then return end
         until os.clock()>=deadline
-        feedback.Text="Practice unavailable. Check the booth menu."
+        feedback.Text="Open a fresh booth menu and check remaining runs."
     end
     for _,name in ipairs(games) do
         local row=panelRow(pane,46)
-        gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-195,1,-10),12)
+        gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-273,1,-10),12)
         local practice=button(row,"Practice",UDim2.new(1,-175,0,7),UDim2.fromOffset(88,32))
         practice.Name="Practice_"..name
+        local rank=button(row,"Need S",UDim2.new(1,-258,0,7),UDim2.fromOffset(77,32))
+        rankButtons[name]=rank
+        rank.Name="Ranked_"..name
         local visit=button(row,"Open",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
         visit.Name="Festival_"..name
-        local function openGame(training)
+        local function openGame(training,ranked)
+            if ranked and not qualified[name] then feedback.Text="Finish Practice at S first." return end
             if visiting then return end
+            cancel=false
             if auto or travel or active then feedback.Text="Stop Ragnarok first." return end
             local native=playerGui:FindFirstChild("FestivalGameGui")
             if training and native and native.Enabled then
                 visiting=true
-                local ok,err=pcall(startPractice,name)
+                local ok,err=pcall(startPractice,name,ranked)
                 visiting=false
                 if not ok then feedback.Text=tostring(err) end
                 return
             end
             if native and native.Enabled then feedback.Text="Close the current festival game first." return end
             if not available("isActive") then feedback.Text="Festival games are not active." return end
-            if manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or (boss and (boss.running or boss.active)) then
+            if (manager.fishingPriority and manager.fishingPriority()) or player:GetAttribute("OnFishingIsland") or (boss and (boss.running or boss.active)) then
                 feedback.Text="Stop Auto Fishing / Auto Boss and return to the lobby before visiting." return
             end
             local lobby=workspace:FindFirstChild("NewLobby")
@@ -8050,7 +8257,7 @@ end
                         feedback.Text="At "..name..". Use Play at the booth."
                         if type(fireproximityprompt)=="function" then
                             fireproximityprompt(prompt)
-                            if training then startPractice(name) return end
+                            if training then startPractice(name,ranked) return end
                             task.wait(.6)
                             if alive and native and native.Enabled then
                                 feedback.Text=name.." opened. Choose Practice or Ranked in the game."
@@ -8066,6 +8273,7 @@ end
         end
         visit.Activated:Connect(function() openGame(false) end)
         practice.Activated:Connect(function() openGame(true) end)
+        rank.Activated:Connect(function() openGame(true,true) end)
     end
     panelLabel(pane,"Ragnarok")
     local bossStatus=label(64,"Waiting for server event state...")
@@ -8087,7 +8295,7 @@ end
     end
     local function blocked()
         local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
-        return manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
+        return visiting or manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
             (festivalGui and festivalGui.Enabled) or RS:GetAttribute("UPD2Hidden")
     end
     local function visit(name,fight)

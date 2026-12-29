@@ -72,3 +72,35 @@ callbacks.BattleUpdate({NPCName="Storm God",Phase="ended",Winner="player"})
 step() sync("Golden Axe") assert(starts[2]=="Golden AxeEasy")
 callbacks["Auto Fight OFF"]() step() sync("White Death") assert(#starts==2)
 print("Ragnarok scheduling checks passed")
+-- The ranked action must be bound to a confirmed S practice for this booth.
+local qualified,lastMenu,rankButtons={},{},{Kingyo={}}
+local f={Enabled=true}
+local called={}
+local function label(value)
+    local node={Visible=true,Text=value,IsA=function() return true end,FindFirstAncestorWhichIsA=function(self) return self end}
+    node.Activated=node return node
+end
+local practice,ranked=label("Practice"),label("Ranked run  (3 left)")
+local menu={label("Kingyo-sukui"),practice,ranked}
+function f:GetDescendants() return menu end
+local result="A"
+local function play()
+    menu={label(result),label("Practice run, so no Tickets this time"),label("Practice"),label("Ranked again  (2 left)")}
+end
+local env2=setmetatable({qualified=qualified,lastMenu=lastMenu,rankButtons=rankButtons,alive=true,feedback={},
+    task={spawn=function(fn) fn() end,wait=function() end},playPointer=play,
+    getconnections=function(btn)
+        btn.IsDescendantOf=function() return false end
+        return {{Function=function() table.insert(called,btn.Text) end}}
+    end}, {__index=_G})
+local run=assert(load(block('    local function round(f,name,ranked)','    actions(pane,{{"Stop auto play"')..' return round','festival','t',env2))()
+assert(not run(f,"Kingyo",true) and #called==0)
+assert(run(f,"Kingyo",false) and not qualified.Kingyo)
+assert(not run(f,"Kingyo",true))
+result="S"
+assert(run(f,"Kingyo",false) and qualified.Kingyo)
+assert(not run(f,"Hanetsuki",true))
+assert(run(f,"Kingyo",true) and #called==3 and called[3]:find("Ranked again"))
+menu={label("Kingyo-sukui"),label("No ranked runs left")}
+assert(not run(f,"Kingyo",true))
+print("Festival Practice and Ranked guards passed")
