@@ -55,22 +55,30 @@ request('gift') assert(claims==1,"claimed gift never claimed again")
 print('Update 2 catalog, secret unlocks and free event request guards: all checks passed')
 local callbacks,buttons,starts={},{},{}
 local function signal(k) return {Connect=function(_,f) callbacks[k]=f return {} end} end
-local rs={GetAttribute=function(_,k) return ({RagnarokBoss="White Death",RagnarokBossEnds=1000})[k] end,
+local now=0
+local rs={FightUISync={FireServer=function() end},GetAttribute=function(_,k) return ({RagnarokBoss="White Death",RagnarokBossEnds=1000})[k] end,
 FindFirstChild=function(_,k) return {OnClientEvent=signal(k)} end,StartBattle={FireServer=function(_,n,a,d) starts[#starts+1]=n..d end}}
-local env=setmetatable({RS=rs,playerGui={FindFirstChild=function() end},player={GetAttribute=function() end},manager={fishing={}},boss={},workspace={GetServerTimeNow=function() return 10 end},ragnarok={BOSSES={["White Death"]={Minis={"Storm God","Golden Axe"}}}},gui={Destroying=signal("exit")},panelRow=function() end,actions=function() end,button=function(_,title) return {Activated=signal(title)} end,UDim2={new=function() end},report={},table=setmetatable({find=function(t,n) for i,v in ipairs(t) do if v==n then return i end end end},{__index=table})},{__index=_G})
-local harness="local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
+local env=setmetatable({os={clock=function() return now end},RS=rs,playerGui={FindFirstChild=function() end},player={GetAttribute=function() end},manager={fishing={}},boss={},workspace={GetServerTimeNow=function() return 10 end},ragnarok={BOSSES={["White Death"]={Minis={"Storm God","Golden Axe"}}}},gui={Destroying=signal("exit")},panelRow=function() end,actions=function() end,button=function(_,title) return {Activated=signal(title)} end,UDim2={new=function() end},report={},table=setmetatable({find=function(t,n) for i,v in ipairs(t) do if v==n then return i end end end},{__index=table})},{__index=_G})
+local harness="local function label() end local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
 local step=assert(load(harness..[[
-visit=function(n) active={name=n,phase="opening",deadline=os.clock()+8} end
+visit=function() error("Unexpected teleport") end
 return fightStep
 ]],"Ragnarok","t",env))()
-local function sync(n) callbacks.FightUISync({Type="ragnarok",Name=n}) end
-step() sync("Storm God") assert(#starts==0)
-callbacks["Auto Fight OFF"]() step() sync("White Death") assert(#starts==0)
-sync("Storm God") sync("Storm God") assert(#starts==1 and starts[1]=="Storm GodEasy")
+step() assert(#starts==0)
+callbacks["Auto Fight OFF"]()
+env.boss.running=true
+env.boss.active={name="King of Heroes"}
+step() assert(not env.manager.worldBusy(),"no overlap with story")
+env.boss.active=nil
+step(true) assert(not env.manager.worldBusy(),"no free slot")
+step() assert(env.manager.worldBusy(),"reserve world slot while waiting for sync")
+step() assert(#starts==0)
+now=2 step() step() assert(#starts==1 and starts[1]=="Storm GodEasy")
 callbacks.NPCCooldown("Storm God",120)
 callbacks.BattleUpdate({NPCName="Storm God",Phase="ended",Winner="player"})
-step() sync("Golden Axe") assert(starts[2]=="Golden AxeEasy")
-callbacks["Auto Fight OFF"]() step() sync("White Death") assert(#starts==2)
+step() assert(not env.manager.worldBusy(),"story gets next opportunity")
+step() now=4 step() assert(starts[2]=="Golden AxeEasy")
+callbacks["Auto Fight OFF"]() step() assert(#starts==2)
 print("Ragnarok scheduling checks passed")
 -- The ranked action must be bound to a confirmed S practice for this booth.
 local qualified,lastMenu,rankButtons={},{},{Kingyo={}}

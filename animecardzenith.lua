@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 103 then
+if old and old:GetAttribute("BuildVersion") == 104 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 103)
+gui:SetAttribute("BuildVersion", 104)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1012,9 +1012,9 @@ local bossPane=scrollPage("AutoBoss")
 do
     local row=make("Frame",bossPane,{Name="BossSubNavigation",Size=UDim2.new(1,-4,0,34),BackgroundTransparency=1}) row.LayoutOrder=5
     manager.ui.bossKindButtons={}
-    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"}}) do
+    for i,spec in ipairs({{"Bosses","Main Boss"},{"Mini Bosses","Mini Boss"},{"World Boss","World Boss"}}) do
         local kind,label=spec[1],spec[2]
-        local b=button(row,label,UDim2.new((i-1)/2,(i-1)*2,0,0),UDim2.new(1/2,-2,1,0))
+        local b=button(row,label,UDim2.new((i-1)/3,(i-1)*2,0,0),UDim2.new(1/3,-2,1,0))
         b.Name="BossKindTab_"..kind manager.ui.bossKindButtons[kind]=b
         b.Activated:Connect(function()
             manager.bossView=manager.bossViews[kind]
@@ -1138,6 +1138,7 @@ do
     end
 end
 manager.bossViews={Bosses={kind="Bosses",map="All maps"},["Mini Bosses"]={kind="Mini Bosses",map="All maps"}}
+manager.bossViews["World Boss"]={kind="World Boss",map="Ragnarok"}
 manager.bossView=manager.bossViews.Bosses
 manager.bossKindsEnabled={Bosses=false,["Mini Bosses"]=false}
 manager.ui.bossRows={}
@@ -1535,6 +1536,14 @@ do
             local selected=kind==manager.bossView.kind
             b.BackgroundColor3=selected and C.selected or C.field b.TextColor3=selected and C.selectedText or C.text
         end
+        local world=manager.bossView.kind=="World Boss"
+        if manager.ui.worldHost then manager.ui.worldHost.Visible=world end
+        if manager.ui.lastKind~=manager.bossView.kind then
+            manager.ui.lastKind=manager.bossView.kind
+            for _,child in ipairs(bossPane:GetChildren()) do
+                if child:IsA("Frame") and child.LayoutOrder>5 and child.LayoutOrder<50 then child.Visible=not world end
+            end
+        end
         manager.ui.BossMapSelector.Text=manager.bossView.map..""
         local selectedCount,visibleCount=0,0
         for name,row in pairs(manager.ui.bossRows) do
@@ -1556,7 +1565,7 @@ do
             row.timer.TextColor3=remaining and remaining>0 and C.gold or C.muted
         end
         manager.ui.bossTargets.Text=selectedCount.." selected  v"
-        manager.ui.bossEmpty.Parent.Visible=visibleCount==0
+        manager.ui.bossEmpty.Parent.Visible=not world and visibleCount==0
         manager.ui.bossDifficultyHeading.Visible=visibleCount>0
     end
     function manager.editBoss(name,enabled,difficulties)
@@ -1623,7 +1632,9 @@ do
         schedulerBusy=true
         local ok,err=pcall(function()
         boss:recoverTransient()
-        if boss.running and not (manager.roamBusy and manager.roamBusy()) then boss:tick() end
+        local occupied=manager.roamBusy and manager.roamBusy()
+        if manager.worldStep then manager.worldStep(occupied or slotAvailable()==false) end
+        if boss.running and not occupied and not (manager.worldBusy and manager.worldBusy()) then boss:tick() end
             refreshBoss()
         end)
         schedulerBusy=false
@@ -7067,8 +7078,8 @@ end
         local ok,result=pcall(function() return port:InvokeServer(action,arg) end)
         return ok and type(result)=="table" and result or {Msg=name.." request failed."}
     end
-    local function label(height,value)
-        local row=panelRow(pane,height)
+    local function label(height,value,host)
+        local row=panelRow(host or pane,height)
         local out=text(row,value,UDim2.fromOffset(10,5),UDim2.new(1,-20,1,-10),12)
         out.TextWrapped=true
         return out
@@ -7519,10 +7530,15 @@ end
         practice.Activated:Connect(function() openGame(true) end)
         rank.Activated:Connect(function() openGame(true,true) end)
     end
-    panelLabel(pane,"Ragnarok")
-    local bossStatus=label(64,"Waiting for server event state...")
-    local trials=label(64,"Trials: waiting...")
-    local report=label(48,"Auto Fight is off. Choose a target and difficulty.")
+    local worldHost=listHost(bossPane)
+    worldHost.Name="WorldBossControls"
+    worldHost.LayoutOrder=120
+    worldHost.Visible=false
+    manager.ui.worldHost=worldHost
+    panelLabel(worldHost,"Ragnarok")
+    local bossStatus=label(64,"Waiting for server event state...",worldHost)
+    local trials=label(64,"Trials: waiting...",worldHost)
+    local report=label(48,"Auto Fight is off. Choose a target and difficulty.",worldHost)
     local tier,mode="Easy","Minis + boss"
     local cooldown={}
     local function lineup()
@@ -7539,17 +7555,17 @@ end
     end
     local function blocked()
         local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
-        return batching or visiting or manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
+        return batching or visiting or (manager.fishingPriority and manager.fishingPriority()) or player:GetAttribute("OnFishingIsland") or boss.active or boss.external or
             (festivalGui and festivalGui.Enabled) or RS:GetAttribute("UPD2Hidden")
     end
-    local function visit(name,fight)
+    local function visit(name)
         if travel or active or blocked() then report.Text="Busy. Finish other activities first." return end
         travel=true
         local currentBoss=RS:GetAttribute("RagnarokBoss")
         task.spawn(function()
             local ok,err=pcall(function()
                 local function valid()
-                    return alive and (not fight or auto) and not blocked() and RS:GetAttribute("RagnarokBoss")==currentBoss
+                    return alive and not blocked() and RS:GetAttribute("RagnarokBoss")==currentBoss
                 end
                 local world=workspace:FindFirstChild("RagnarokWorld")
                 local arena=world and world:FindFirstChild("Colosseum")
@@ -7573,23 +7589,18 @@ end
                 local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
                 assert(root and (root.Position-p).Magnitude<=prompt.MaxActivationDistance,"Outside fight range")
                 report.Text="At "..name
-                if fight then
-                    assert(prompt.Enabled,"Fight prompt unavailable")
-                    active={name=name,phase="opening",deadline=os.clock()+8}
-                    prompt:InputHoldBegin()
-                    task.wait(prompt.HoldDuration+.15)
-                    prompt:InputHoldEnd()
-                end
             end)
             travel=false
             if not ok and alive then cooldown[name]=os.clock()+20 report.Text=tostring(err):sub(-100) end
         end)
     end
-    local row=panelRow(pane,44)
+    local row=panelRow(worldHost,44)
     local function control(i,title)
         return button(row,title,UDim2.new(i/3,5,0,5),UDim2.new(1/3,-10,0,34))
     end
+    label(38,"Remote fights alternate with Story Boss. Teleport is manual.",worldHost)
     local choose,level,run=control(0,mode),control(1,tier),control(2,"Auto Fight OFF")
+    run.Name="WorldBossAutoFight"
     choose.Activated:Connect(function()
         if auto or travel then return end
         mode=mode=="Minis + boss" and "Boss only" or mode=="Boss only" and "Minis only" or "Minis + boss"
@@ -7606,10 +7617,10 @@ end
         run.Text=auto and "Auto Fight ON" or "Auto Fight OFF"
         report.Text=auto and "Checking boss rotation..." or "Stopped."
     end)
-    actions(pane,{{"Teleport to main boss",function()
+    actions(worldHost,{{"Teleport to main boss",function()
         local name=RS:GetAttribute("RagnarokBoss")
         if auto or not (ragnarok.BOSSES and ragnarok.BOSSES[name]) then report.Text="Stop Auto Fight and wait for an active boss." return end
-        visit(name,false)
+        visit(name)
     end}})
     local connections={}
     local function listen(key,callback)
@@ -7623,14 +7634,11 @@ end
     listen("NPCCooldown",function(name,seconds)
         if type(name)=="string" and tonumber(seconds) then cooldown[name]=os.clock()+tonumber(seconds) end
     end)
-    listen("FightUISync",function(packet)
-        if not auto or not active or active.phase~="opening" or type(packet)~="table" or
-            packet.Type~="ragnarok" or packet.Name~=active.name or blocked() then return end
-        if not table.find(lineup(),active.name) or (cooldown[active.name] or 0)>os.clock() then active=nil return end
-        active.phase="starting" active.deadline=os.clock()+10
-        report.Text="Starting "..active.name.." / "..tier
-        RS.StartBattle:FireServer(active.name,true,tier)
-    end)
+    local function openRemote(name)
+        active={name=name,phase="opening",startAt=os.clock()+1.5,deadline=os.clock()+8}
+        report.Text="Remote sync / "..name
+        RS.FightUISync:FireServer(name)
+    end
     listen("BattleUpdate",function(packet)
         if not active or type(packet)~="table" or packet.NPCName~=active.name then return end
         if packet.Phase=="ended" or packet.Phase=="error" then
@@ -7643,25 +7651,42 @@ end
             report.Text="Fighting "..active.name
         end
     end)
-    local function fightStep()
+    manager.worldBusy=function() return travel or active~=nil end
+    local yieldStory=false
+    local function fightStep(occupied)
         if active and os.clock()>active.deadline then
             report.Text="No confirmation for "..active.name..". Auto Fight stopped."
             auto=false active=nil run.Text="Auto Fight OFF"
         end
-        if not auto or travel or active then return end
+        if active and active.phase=="opening" then
+            local name=active.name
+            if not auto or occupied or blocked() or not table.find(lineup(),name) or (cooldown[name] or 0)>os.clock() then
+                active=nil
+            elseif os.clock()>=active.startAt then
+                active.phase="starting" active.deadline=os.clock()+10
+                report.Text="Starting remotely / "..name.." / "..tier
+                RS.StartBattle:FireServer(name,true,tier)
+            end
+            return
+        end
+        if not auto or travel or active or occupied then return end
+        if yieldStory then
+            yieldStory=false
+            if boss.running then return end
+        end
         if blocked() then report.Text="Paused for other activities." return end
         local targets=lineup()
         local waitFor=math.huge
         for _,name in ipairs(targets) do
             local left=(cooldown[name] or 0)-os.clock()
-            if left<=0 then visit(name,true) return end
+            if left<=0 then yieldStory=true openRemote(name) return end
             waitFor=math.min(waitFor,left)
         end
         report.Text=#targets==0 and "Waiting for Ragnarok." or ("Cooldown: "..math.ceil(waitFor).."s")
     end
+    manager.worldStep=fightStep
     function manager.update2Step()
         if not alive then return end
-        fightStep()
         local active=available("isActive")
         local live=available("isLive")
         state.Text=(active and "Festival active" or live and "Festival shop only" or "Festival closed / unavailable").." | Tickets: "..tostring(player:GetAttribute("FestivalTickets") or 0)
