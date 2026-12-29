@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 106 then
+if old and old:GetAttribute("BuildVersion") == 107 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 106)
+gui:SetAttribute("BuildVersion", 107)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1172,6 +1172,41 @@ do
 end
 
 do
+    local choices,byMap={},{}
+    for _,item in ipairs(manager.bossCatalog) do
+        if item.Requires then
+            byMap[item.Map]=item
+            table.insert(choices,{Id=item.Map,Label=item.Map.." - "..item.Name})
+        end
+    end
+    local row=panelRow(bossPane,44)
+    row.Name="SecretBossTravel" row.LayoutOrder=15
+    text(row,"Secret Boss",UDim2.fromOffset(10,0),UDim2.new(1,-234,1,0),13).Font=Enum.Font.BuilderSansBold
+    local tele=button(row,"Tele",UDim2.new(1,-216,.5,-14),UDim2.fromOffset(54,28))
+    local choose=button(row,"Choose map",UDim2.new(1,-154,.5,-14),UDim2.fromOffset(144,28))
+    choose.TextTruncate=Enum.TextTruncate.AtEnd
+    local selected,previous
+    manager.refreshSecretTravel=function()
+        local map=manager.bossView.map
+        if map~=previous then
+            previous=map
+            if byMap[map] then selected=map end
+        end
+        choose.Text=selected and byMap[selected].Name or "Choose map"
+    end
+    local function pick()
+        manager.openChoice("Secret Boss",choices,selected,function(map)
+            selected=map
+            manager.refreshSecretTravel()
+        end,choose,"SecretTravelOption_")
+    end
+    choose.Activated:Connect(pick)
+    tele.Activated:Connect(function()
+        if selected then manager.visitStoryTarget(byMap[selected]) else pick() end
+    end)
+end
+
+do
     local row=panelRow(bossPane,44)
     text(row,"Bosses",UDim2.fromOffset(10,0),UDim2.new(1,-178,1,0),13).Font=Enum.Font.BuilderSansBold
     local choose=button(row,"Select bosses  v",UDim2.new(1,-154,.5,-14),UDim2.fromOffset(144,28))
@@ -1594,6 +1629,7 @@ do
                 if child:IsA("Frame") and child.LayoutOrder>5 and child.LayoutOrder<50 then child.Visible=not world end
             end
         end
+        manager.refreshSecretTravel()
         manager.ui.BossMapSelector.Text=manager.bossView.map..""
         local selectedCount,visibleCount=0,0
         for name,row in pairs(manager.ui.bossRows) do
