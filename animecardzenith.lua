@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 95 then
+if old and old:GetAttribute("BuildVersion") == 96 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 95)
+gui:SetAttribute("BuildVersion", 96)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -7978,14 +7978,53 @@ end
     panelLabel(pane,"Festival games")
     local gameStatus={}
     local visiting=false
+    local auto,travel,active=false,false,nil
+    local function startPractice(name)
+        local deadline=os.clock()+8
+        repeat
+            task.wait(.12)
+            if not alive then return end
+            local screen=playerGui:FindFirstChild("FestivalGameGui")
+            if screen and screen.Enabled then
+                local title,play
+                for _,node in ipairs(screen:GetDescendants()) do
+                    if node:IsA("TextLabel") then
+                        if node.Text:lower():find(name:lower(),1,true) then title=true end
+                        if node.Text=="Practice" then play=node:FindFirstAncestorWhichIsA("TextButton") end
+                    end
+                end
+                if title and play and play.Visible and type(getconnections)=="function" then
+                    for _,connection in ipairs(getconnections(play.Activated)) do
+                        if type(connection.Function)=="function" then
+                            task.spawn(connection.Function)
+                            task.wait(.7)
+                            feedback.Text=play:IsDescendantOf(screen) and "Waiting for Practice..." or name.." Practice selected."
+                            return
+                        end
+                    end
+                end
+            end
+        until os.clock()>=deadline
+        feedback.Text="Practice unavailable. Check the booth menu."
+    end
     for _,name in ipairs(games) do
         local row=panelRow(pane,46)
-        gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-100,1,-10),12)
+        gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-195,1,-10),12)
+        local practice=button(row,"Practice",UDim2.new(1,-175,0,7),UDim2.fromOffset(88,32))
+        practice.Name="Practice_"..name
         local visit=button(row,"Open",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
         visit.Name="Festival_"..name
-        visit.Activated:Connect(function()
+        local function openGame(training)
             if visiting then return end
+            if auto or travel or active then feedback.Text="Stop Ragnarok first." return end
             local native=playerGui:FindFirstChild("FestivalGameGui")
+            if training and native and native.Enabled then
+                visiting=true
+                local ok,err=pcall(startPractice,name)
+                visiting=false
+                if not ok then feedback.Text=tostring(err) end
+                return
+            end
             if native and native.Enabled then feedback.Text="Close the current festival game first." return end
             if not available("isActive") then feedback.Text="Festival games are not active." return end
             if manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or (boss and (boss.running or boss.active)) then
@@ -8011,6 +8050,7 @@ end
                         feedback.Text="At "..name..". Use Play at the booth."
                         if type(fireproximityprompt)=="function" then
                             fireproximityprompt(prompt)
+                            if training then startPractice(name) return end
                             task.wait(.6)
                             if alive and native and native.Enabled then
                                 feedback.Text=name.." opened. Choose Practice or Ranked in the game."
@@ -8023,13 +8063,14 @@ end
                 end
             end
             feedback.Text="Booth not loaded. Visit the Festival in the lobby first."
-        end)
+        end
+        visit.Activated:Connect(function() openGame(false) end)
+        practice.Activated:Connect(function() openGame(true) end)
     end
     panelLabel(pane,"Ragnarok")
     local bossStatus=label(64,"Waiting for server event state...")
     local trials=label(64,"Trials: waiting...")
     local report=label(48,"Auto Fight is off. Choose a target and difficulty.")
-    local auto,travel,active=false,false,nil
     local tier,mode="Easy","Minis + boss"
     local cooldown={}
     local function lineup()

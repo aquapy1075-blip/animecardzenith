@@ -58,7 +58,7 @@ local function signal(k) return {Connect=function(_,f) callbacks[k]=f return {} 
 local rs={GetAttribute=function(_,k) return ({RagnarokBoss="White Death",RagnarokBossEnds=1000})[k] end,
 FindFirstChild=function(_,k) return {OnClientEvent=signal(k)} end,StartBattle={FireServer=function(_,n,a,d) starts[#starts+1]=n..d end}}
 local env=setmetatable({RS=rs,playerGui={FindFirstChild=function() end},player={GetAttribute=function() end},manager={fishing={}},boss={},workspace={GetServerTimeNow=function() return 10 end},ragnarok={BOSSES={["White Death"]={Minis={"Storm God","Golden Axe"}}}},gui={Destroying=signal("exit")},panelRow=function() end,actions=function() end,button=function(_,title) return {Activated=signal(title)} end,UDim2={new=function() end},report={},table=setmetatable({find=function(t,n) for i,v in ipairs(t) do if v==n then return i end end end},{__index=table})},{__index=_G})
-local harness=block("    local auto,travel,active=false,false,nil","    function manager.update2Step()")
+local harness="local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
 local step=assert(load(harness..[[
 visit=function(n) active={name=n,phase="opening",deadline=os.clock()+8} end
 return fightStep
