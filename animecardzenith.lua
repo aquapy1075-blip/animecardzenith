@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 93 then
+if old and old:GetAttribute("BuildVersion") == 95 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 93)
+gui:SetAttribute("BuildVersion", 95)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -7977,11 +7977,16 @@ end
     actions(pane,{{"Draw Free Omikuji",function() request("draw") end},{"Claim Free Gift",function() request("gift") end},{"Refresh",function() request("info") end}})
     panelLabel(pane,"Festival games")
     local gameStatus={}
+    local visiting=false
     for _,name in ipairs(games) do
         local row=panelRow(pane,46)
         gameStatus[name]=text(row,name,UDim2.fromOffset(10,5),UDim2.new(1,-100,1,-10),12)
-        local visit=button(row,"Visit",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
+        local visit=button(row,"Open",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
+        visit.Name="Festival_"..name
         visit.Activated:Connect(function()
+            if visiting then return end
+            local native=playerGui:FindFirstChild("FestivalGameGui")
+            if native and native.Enabled then feedback.Text="Close the current festival game first." return end
             if not available("isActive") then feedback.Text="Festival games are not active." return end
             if manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or (boss and (boss.running or boss.active)) then
                 feedback.Text="Stop Auto Fishing / Auto Boss and return to the lobby before visiting." return
@@ -7991,8 +7996,29 @@ end
             for _,booth in ipairs(host and host:GetChildren() or {}) do
                 local point=booth:FindFirstChild("PromptPoint")
                 if booth:GetAttribute("Game")==name and point and point:IsA("BasePart") then
-                    local ok=pcall(manager.moveToPoint,point.Position,booth)
-                    feedback.Text=ok and ("At "..name..". Use Play to start the native game.") or "Character not ready."
+                    visiting=true
+                    local ok,err=pcall(function()
+                        local p=point.Position
+                        manager.moveToPoint({p.X,p.Y,p.Z},booth)
+                        task.wait(.45)
+                        if not alive then return end
+                        local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                        local prompt=point:FindFirstChild("PlayPrompt")
+                        if not root or not prompt or not prompt.Enabled or (root.Position-p).Magnitude>prompt.MaxActivationDistance then
+                            feedback.Text=name.." Play prompt out of reach or unavailable."
+                            return
+                        end
+                        feedback.Text="At "..name..". Use Play at the booth."
+                        if type(fireproximityprompt)=="function" then
+                            fireproximityprompt(prompt)
+                            task.wait(.6)
+                            if alive and native and native.Enabled then
+                                feedback.Text=name.." opened. Choose Practice or Ranked in the game."
+                            end
+                        end
+                    end)
+                    visiting=false
+                    if not ok and alive then feedback.Text=name..": "..tostring(err):sub(1,85) end
                     return
                 end
             end
@@ -8002,9 +8028,147 @@ end
     panelLabel(pane,"Ragnarok")
     local bossStatus=label(64,"Waiting for server event state...")
     local trials=label(64,"Trials: waiting...")
-    label(44,"Ragnarok combat automation is not enabled here. This panel tracks the live boss, luck bar and trials.")
+    local report=label(48,"Auto Fight is off. Choose a target and difficulty.")
+    local auto,travel,active=false,false,nil
+    local tier,mode="Easy","Minis + boss"
+    local cooldown={}
+    local function lineup()
+        local name=RS:GetAttribute("RagnarokBoss")
+        local data=ragnarok.BOSSES and ragnarok.BOSSES[name]
+        local targets={}
+        if data and (tonumber(RS:GetAttribute("RagnarokBossEnds")) or 0)>workspace:GetServerTimeNow() then
+            if mode~="Boss only" then
+                for _,mini in ipairs(data.Minis) do table.insert(targets,mini) end
+            end
+            if mode~="Minis only" then table.insert(targets,name) end
+        end
+        return targets
+    end
+    local function blocked()
+        local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
+        return manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
+            (festivalGui and festivalGui.Enabled) or RS:GetAttribute("UPD2Hidden")
+    end
+    local function visit(name,fight)
+        if travel or active or blocked() then report.Text="Busy. Finish other activities first." return end
+        travel=true
+        local currentBoss=RS:GetAttribute("RagnarokBoss")
+        task.spawn(function()
+            local ok,err=pcall(function()
+                local function valid()
+                    return alive and (not fight or auto) and not blocked() and RS:GetAttribute("RagnarokBoss")==currentBoss
+                end
+                local world=workspace:FindFirstChild("RagnarokWorld")
+                local arena=world and world:FindFirstChild("Colosseum")
+                local models=arena and arena:FindFirstChild("Bosses")
+                local function find()
+                    local model=models and models:FindFirstChild(name)
+                    return model and model:FindFirstChild("RagnarokPrompt",true)
+                end
+                local prompt=find()
+                if not prompt then
+                    report.Text="Loading Ragnarok arena..."
+                    player:RequestStreamAroundAsync(Vector3.new(-20000,406,20000),5)
+                    prompt=find()
+                end
+                if not valid() then return end
+                assert(prompt and prompt.Parent,"Boss not loaded. Enter Ragnarok through the lobby gate.")
+                local p=prompt.Parent.Position
+                manager.moveToPoint({p.X,p.Y-8,p.Z+8})
+                task.wait(.65)
+                if not valid() then return end
+                local root=player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+                assert(root and (root.Position-p).Magnitude<=prompt.MaxActivationDistance,"Outside fight range")
+                report.Text="At "..name
+                if fight then
+                    assert(prompt.Enabled,"Fight prompt unavailable")
+                    active={name=name,phase="opening",deadline=os.clock()+8}
+                    prompt:InputHoldBegin()
+                    task.wait(prompt.HoldDuration+.15)
+                    prompt:InputHoldEnd()
+                end
+            end)
+            travel=false
+            if not ok and alive then cooldown[name]=os.clock()+20 report.Text=tostring(err):sub(-100) end
+        end)
+    end
+    local row=panelRow(pane,44)
+    local function control(i,title)
+        return button(row,title,UDim2.new(i/3,5,0,5),UDim2.new(1/3,-10,0,34))
+    end
+    local choose,level,run=control(0,mode),control(1,tier),control(2,"Auto Fight OFF")
+    choose.Activated:Connect(function()
+        if auto or travel then return end
+        mode=mode=="Minis + boss" and "Boss only" or mode=="Boss only" and "Minis only" or "Minis + boss"
+        choose.Text=mode
+    end)
+    level.Activated:Connect(function()
+        if auto or travel then return end
+        tier=({Easy="Normal",Normal="Hard",Hard="Extreme",Extreme="Easy"})[tier]
+        level.Text=tier=="Normal" and "Medium" or tier
+    end)
+    run.Activated:Connect(function()
+        auto=not auto
+        if not auto and active and active.phase=="opening" then active=nil end
+        run.Text=auto and "Auto Fight ON" or "Auto Fight OFF"
+        report.Text=auto and "Checking boss rotation..." or "Stopped."
+    end)
+    actions(pane,{{"Teleport to main boss",function()
+        local name=RS:GetAttribute("RagnarokBoss")
+        if auto or not (ragnarok.BOSSES and ragnarok.BOSSES[name]) then report.Text="Stop Auto Fight and wait for an active boss." return end
+        visit(name,false)
+    end}})
+    local connections={}
+    local function listen(key,callback)
+        local port=RS:FindFirstChild(key)
+        if port then table.insert(connections,port.OnClientEvent:Connect(callback)) end
+    end
+    gui.Destroying:Connect(function()
+        auto=false
+        for _,c in ipairs(connections) do c:Disconnect() end
+    end)
+    listen("NPCCooldown",function(name,seconds)
+        if type(name)=="string" and tonumber(seconds) then cooldown[name]=os.clock()+tonumber(seconds) end
+    end)
+    listen("FightUISync",function(packet)
+        if not auto or not active or active.phase~="opening" or type(packet)~="table" or
+            packet.Type~="ragnarok" or packet.Name~=active.name or blocked() then return end
+        if not table.find(lineup(),active.name) or (cooldown[active.name] or 0)>os.clock() then active=nil return end
+        active.phase="starting" active.deadline=os.clock()+10
+        report.Text="Starting "..active.name.." / "..tier
+        RS.StartBattle:FireServer(active.name,true,tier)
+    end)
+    listen("BattleUpdate",function(packet)
+        if not active or type(packet)~="table" or packet.NPCName~=active.name then return end
+        if packet.Phase=="ended" or packet.Phase=="error" then
+            local name=active.name
+            cooldown[name]=math.max(cooldown[name] or 0,os.clock()+(packet.Winner=="player" and (ragnarok.COOLDOWN or 120) or 15))
+            report.Text=name.." / "..tostring(packet.Message or packet.Winner or packet.Phase)
+            active=nil
+        else
+            active.phase="fighting" active.deadline=os.clock()+180
+            report.Text="Fighting "..active.name
+        end
+    end)
+    local function fightStep()
+        if active and os.clock()>active.deadline then
+            report.Text="No confirmation for "..active.name..". Auto Fight stopped."
+            auto=false active=nil run.Text="Auto Fight OFF"
+        end
+        if not auto or travel or active then return end
+        if blocked() then report.Text="Paused for other activities." return end
+        local targets=lineup()
+        local waitFor=math.huge
+        for _,name in ipairs(targets) do
+            local left=(cooldown[name] or 0)-os.clock()
+            if left<=0 then visit(name,true) return end
+            waitFor=math.min(waitFor,left)
+        end
+        report.Text=#targets==0 and "Waiting for Ragnarok." or ("Cooldown: "..math.ceil(waitFor).."s")
+    end
     function manager.update2Step()
         if not alive then return end
+        fightStep()
         local active=available("isActive")
         local live=available("isLive")
         state.Text=(active and "Festival active" or live and "Festival shop only" or "Festival closed / unavailable").." | Tickets: "..tostring(player:GetAttribute("FestivalTickets") or 0)
