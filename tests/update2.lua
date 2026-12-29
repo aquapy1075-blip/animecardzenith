@@ -93,7 +93,7 @@ local env2=setmetatable({qualified=qualified,lastMenu=lastMenu,rankButtons=rankB
         btn.IsDescendantOf=function() return false end
         return {{Function=function() table.insert(called,btn.Text) end}}
     end}, {__index=_G})
-local run=assert(load(block('    local function round(f,name,ranked)','    actions(pane,{{"Stop auto play"')..' return round','festival','t',env2))()
+local run=assert(load(block('    local function round(f,name,ranked)','    local function festivalQueue(io)')..' return round','festival','t',env2))()
 assert(not run(f,"Kingyo",true) and #called==0)
 assert(run(f,"Kingyo",false) and not qualified.Kingyo)
 assert(not run(f,"Kingyo",true))
@@ -104,3 +104,33 @@ assert(run(f,"Kingyo",true) and #called==3 and called[3]:find("Ranked again"))
 menu={label("Kingyo-sukui"),label("No ranked runs left")}
 assert(not run(f,"Kingyo",true))
 print("Festival Practice and Ranked guards passed")
+local games={"Hanetsuki","Mochitsuki","Fukuwarai","Kingyo"}
+local queue=assert(load(block("    local function festivalQueue(io)","    local batchRow=").." return festivalQueue","queue","t",setmetatable({games=games},{__index=_G})))()
+local function simulate(counts,stopAt,stale)
+    local trace,passed={},{}
+    local counters={stop=function() return #trace==stopAt end,left=function(n) return counts[n] end,
+        passed=function(n) return passed[n] end,close=function() end,
+        play=function(n,r,index,i)
+            assert(games[index]==n)
+            if r then
+                assert(passed[n] and counts[n]>0)
+                if not stale then counts[n]=counts[n]-1 end
+            else passed[n]=i>=2 end
+            trace[#trace+1]=n..(r and "R" or "P")
+        end}
+    local ok,err=pcall(queue,counters)
+    return ok,trace,err
+end
+local counts={Hanetsuki=3,Mochitsuki=3,Fukuwarai=3,Kingyo=3}
+local ok,trace=simulate(counts)
+assert(ok and #trace==20 and trace[5]=="HanetsukiR" and trace[20]=="KingyoR")
+for _,n in ipairs(games) do assert(counts[n]==0) end
+counts.Fukuwarai=2
+ok,trace=simulate(counts)
+assert(ok and #trace==4 and trace[1]=="FukuwaraiP")
+counts.Kingyo=3
+ok,trace=simulate(counts,3)
+assert(ok and counts.Kingyo==2 and #trace==3)
+ok,trace=simulate(counts,nil,true)
+assert(not ok and #trace==3)
+print("Festival queue: full, partial, cancelled and stale counts passed")

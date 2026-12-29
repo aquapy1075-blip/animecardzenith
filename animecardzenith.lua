@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 101 then
+if old and old:GetAttribute("BuildVersion") == 102 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 101)
+gui:SetAttribute("BuildVersion", 102)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -8013,10 +8013,11 @@ end
     actions(pane,{{"Draw Free Omikuji",function() request("draw") end},{"Claim Free Gift",function() request("gift") end},{"Refresh",function() request("info") end}})
     panelLabel(pane,"Festival games")
     local gameStatus={}
-    local visiting=false
+    local visiting,batching=false,false
+    local playGame={}
     manager.festivalBusy=function()
         local screen=playerGui:FindFirstChild("FestivalGameGui")
-        return visiting or (screen and screen.Enabled)
+        return batching or visiting or (screen and screen.Enabled)
     end
     local auto,travel,active=false,false,nil
     local qualified,rankButtons,lastMenu={},{},{}
@@ -8198,7 +8199,109 @@ end
         end
         return false
     end
-    actions(pane,{{"Stop auto play",function() cancel=true feedback.Text="Auto play stopped." end}})
+    local function festivalQueue(io)
+        for index,name in ipairs(games) do
+            if io.stop() then return end
+            local left=io.left(name)
+            if left>0 then
+                local attempt=0
+                repeat
+                    if io.stop() then return end
+                    attempt=attempt+1
+                    io.play(name,false,index,attempt)
+                until io.passed(name)
+                for run=1,math.min(left,3) do
+                    if io.stop() then return end
+                    local before=io.left(name)
+                    if before==0 then break end
+                    if before>left then error(name.." daily reset. Start again.",0) end
+                    io.play(name,true,index,run)
+                    if io.stop() then return end
+                    left=io.left(name,before)
+                    if left>=before then error(name.." ranked count unchanged. Check results.",0) end
+                    if left==0 then break end
+                end
+                if io.stop() then return end
+                io.close()
+            end
+        end
+    end
+    local batchRow=panelRow(pane,44)
+    local all=button(batchRow,"Auto All 4",UDim2.fromOffset(6,6),UDim2.new(.5,-12,0,32))
+    all.Name="FestivalAutoAll"
+    local stopAll=button(batchRow,"Stop auto play",UDim2.new(.5,6,0,6),UDim2.new(.5,-12,0,32))
+    local progress=label(38,"Practice to S, then play remaining Ranked runs for each game.")
+    stopAll.Activated:Connect(function()
+        cancel=true feedback.Text="Auto play stopped." progress.Text="Stopped. No more runs will start."
+    end)
+    local function interrupted() return not alive or cancel end
+    local function leftFor(name,before)
+        for retry=1,5 do
+            if interrupted() then return 0 end
+            local data=ask("FestivalGame","info",name)
+            local left=tonumber(data.Left)
+            if left and left>=0 and left<=3 and left%1==0 and (not before or left<before) then
+                gameInfo[name]=data
+                return left
+            end
+            task.wait(1)
+        end
+        error(name.." ranked count unconfirmed. Stopped.",0)
+    end
+    local function closeResult()
+        local screen=playerGui:FindFirstChild("FestivalGameGui")
+        if not screen or not screen.Enabled then return end
+        local close=screen:FindFirstChildWhichIsA("ImageButton",true)
+        if close then
+            for _,c in ipairs(getconnections(close.Activated)) do
+                if c.Function then task.spawn(c.Function) break end
+            end
+        end
+        for i=1,30 do
+            if interrupted() or not screen.Enabled then return end
+            task.wait(.1)
+        end
+        error("Close the festival result before restarting.",0)
+    end
+    local function queuedRun(name,ranked,index,count)
+        if interrupted() then return end
+        if not available("isActive") then error("Festival closed.",0) end
+        local previous=lastMenu[name]
+        progress.Text=index.."/4  "..name.."  |  "..(ranked and "Ranked " or "Practice ")..count
+        playGame[name](true,ranked,true)
+        if interrupted() then return end
+        if not lastMenu[name] or previous==lastMenu[name] then error(name.." result not confirmed. "..feedback.Text,0) end
+        task.wait(.5)
+    end
+    all.Activated:Connect(function()
+        if batching or visiting then return end
+        local screen=playerGui:FindFirstChild("FestivalGameGui")
+        if screen and screen.Enabled then
+            local ready=false
+            for _,v in ipairs(screen:GetDescendants()) do
+                if v:IsA("TextLabel") and v.Visible and v.Text=="Practice" then ready=true break end
+            end
+            if not ready then progress.Text="Finish the current game before starting Auto All." return end
+        end
+        if auto or travel or active or boss.running or boss.active or player:GetAttribute("OnFishingIsland") or
+            (manager.fishingTravelBusy and manager.fishingTravelBusy()) then
+            progress.Text="Finish travel or battles and return to the lobby first." return
+        end
+        cancel=false batching=true all.Text="Running..."
+        task.spawn(function()
+            local ok,err=pcall(function()
+                if interrupted() then return end
+                closeResult()
+                festivalQueue({stop=interrupted,left=leftFor,play=queuedRun,
+                    passed=function(name) return qualified[name]==true end,close=closeResult})
+            end)
+            batching=false
+            if alive then
+                all.Text="Auto All 4"
+                if not cancel then progress.Text=ok and "Done. All four games have no Ranked runs left." or tostring(err) end
+            end
+        end)
+    end)
     local function startPractice(name,ranked)
         local deadline=os.clock()+8
         repeat
@@ -8219,10 +8322,11 @@ end
         rank.Name="Ranked_"..name
         local visit=button(row,"Open",UDim2.new(1,-80,0,7),UDim2.fromOffset(70,32))
         visit.Name="Festival_"..name
-        local function openGame(training,ranked)
+        local function openGame(training,ranked,queued)
+            if batching and not queued then return end
             if ranked and not qualified[name] then feedback.Text="Finish Practice at S first." return end
             if visiting then return end
-            cancel=false
+            if not queued then cancel=false end
             if auto or travel or active then feedback.Text="Stop Ragnarok first." return end
             local native=playerGui:FindFirstChild("FestivalGameGui")
             if training and native and native.Enabled then
@@ -8271,6 +8375,7 @@ end
             end
             feedback.Text="Booth not loaded. Visit the Festival in the lobby first."
         end
+        playGame[name]=openGame
         visit.Activated:Connect(function() openGame(false) end)
         practice.Activated:Connect(function() openGame(true) end)
         rank.Activated:Connect(function() openGame(true,true) end)
@@ -8295,7 +8400,7 @@ end
     end
     local function blocked()
         local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
-        return visiting or manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
+        return batching or visiting or manager.fishing.enabled or player:GetAttribute("OnFishingIsland") or boss.running or boss.active or
             (festivalGui and festivalGui.Enabled) or RS:GetAttribute("UPD2Hidden")
     end
     local function visit(name,fight)
@@ -8447,7 +8552,7 @@ end
                 -- Refresh eligibility on the server before every automatic free draw.
                 request("draw",true)
             elseif options.autoGift and available("giftOpen") and not gift.Claimed and os.clock()>=nextGift then request("gift",true)
-            elseif pane.Visible and window.Visible and os.clock()>=nextCheck then request("info") end
+            elseif not batching and pane.Visible and window.Visible and os.clock()>=nextCheck then request("info") end
         end
     end
     manager.refreshUpdate2()
