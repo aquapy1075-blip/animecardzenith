@@ -111,6 +111,13 @@ assert(world.worldEnabled() and world.exportWorld().mode=="Boss only" and world.
 world.importWorld({tier="unknown",mode="unknown"})
 assert(not world.worldEnabled() and world.exportWorld().mode=="Minis + boss" and world.exportWorld().tier=="Easy")
 env.manager.toggleWorld()
+-- Remote fights should work on the pier without moving the player.
+local getAttr=env.player.GetAttribute
+env.player.GetAttribute=function(self,key)
+    if key=="OnFishingIsland" then return true end
+    return getAttr(self,key)
+end
+world.fishingPriority=function() return true end
 env.boss.running=true
 env.boss.active={name="King of Heroes"}
 step() assert(not env.manager.worldBusy(),"no overlap with story")
@@ -149,6 +156,9 @@ callbacks.BattleUpdate({NPCName="Grade 3 Trial",Phase="ended",Winner="player"})
 trialWins[2]="Grade 3 Trial"
 now=75 step() assert(not world.worldBusy())
 world.importWorld(nil) assert(not env.trialOn)
+world.toggleWorld()
+now=200 step() now=202 step() now=215 step()
+assert(world.worldEnabled() and not world.worldBusy(),"timeout must not disable saved settings")
 print("Ragnarok scheduling checks passed")
 -- The ranked action must be bound to a confirmed S practice for this booth.
 local qualified,lastMenu,rankButtons={},{},{Kingyo={}}
@@ -212,3 +222,15 @@ assert(ok and counts.Kingyo==2 and #trace==3)
 ok,trace=simulate(counts,nil,true)
 assert(not ok and #trace==3)
 print("Festival queue: full, partial, cancelled and stale counts passed")
+
+do
+    local clock=0
+    local travelEnv=setmetatable({alive=true,manager={},nextTravel=0,pausedUntil=0,options={enabled=true},
+        player={GetAttribute=function() return clock<28 end},
+        os={clock=function() return clock end},
+        ferry=function(toIsland) assert(not toIsland) end,
+        task={wait=function(dt) clock=clock+dt end}}, {__index=_G})
+    assert(load(block("    manager.prepareManualTravel=function()","    manager.returnFishingLobby=function()"),"manual travel","t",travelEnv))()
+    travelEnv.manager.prepareManualTravel()
+    assert(clock>=28 and travelEnv.pausedUntil>=clock+60)
+end

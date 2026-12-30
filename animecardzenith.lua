@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 110 then
+if old and old:GetAttribute("BuildVersion") == 114 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 110)
+gui:SetAttribute("BuildVersion", 114)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -1261,11 +1261,12 @@ local compact = false
 local busy, cancelled, alive = false, false, true
 function manager.visitStoryTarget(item)
     if manager.teleportBusy or not alive then return end
-    if manager.festivalBusy and manager.festivalBusy() or player:GetAttribute("OnFishingIsland") then
-        boss.status="Leave Fishing Island or Festival first." refreshBoss() return
+    if manager.festivalBusy and manager.festivalBusy() then
+        boss.status="Leave Festival first." refreshBoss() return
     end
     manager.teleportBusy=true
     local ok,err=pcall(function()
+        if manager.prepareManualTravel then manager.prepareManualTravel() end
         local key=item.Name:gsub(" ","").."NPC"
         local function locate()
             local model=workspace:FindFirstChild(key)
@@ -6414,7 +6415,7 @@ end
         return manager.enteringGate or (id and id~=manager.expiredGate) or (manager.gateQueued and manager.gateQueued())
     end
     local function wantsFish()
-        if manager.festivalBusy and manager.festivalBusy() then return false end
+        if manager.teleportBusy or (manager.festivalBusy and manager.festivalBusy()) then return false end
         local id=player:GetAttribute("InRaid")
         if id and (not manager.autoRaid or not manager.autoRaid.enabled or manager.autoRaid.raid~=id) then return false end
         return options.enabled and areas and request and os.clock()>=pausedUntil and (tonumber(player:GetAttribute("FishingEnergy")) or 0)>0
@@ -6569,6 +6570,22 @@ end
                 if toIsland then pausedUntil=os.clock()+30 else nextTravel=os.clock()+5 end
             end
         end)
+    end
+    -- Only a manual destination needs the ferry. Remote fights stay on the pier.
+    manager.prepareManualTravel=function()
+        assert(not travel,"Fishing travel in progress")
+        if player:GetAttribute("OnFishingIsland") then
+            if state then lastPier=tonumber(state.Area) end
+            local deadline=os.clock()+45
+            while alive and os.clock()<nextTravel and os.clock()<deadline do task.wait(.1) end
+            assert(alive and not travel and os.clock()<deadline,"Fishing travel unavailable")
+            ferry(false)
+            while alive and (travel or player:GetAttribute("OnFishingIsland")) and os.clock()<deadline do
+                task.wait(.15)
+            end
+            assert(alive and not travel and not player:GetAttribute("OnFishingIsland"),"Return from Fishing Island failed")
+        end
+        if options.enabled then pausedUntil=math.max(pausedUntil,os.clock()+60) end
     end
     manager.returnFishingLobby=function()
         options.enabled=false
@@ -6800,6 +6817,7 @@ end
     local function pulse()
         restoreIdentity()
         if not request or not areas then feedback.Text="Fishing data unavailable." return end
+        if manager.teleportBusy then return end
         if route() then return end
         if not player:GetAttribute("OnFishingIsland") then
             state=nil goal=nil
@@ -7693,24 +7711,29 @@ end
         end
         return targets,trialNames
     end
-    local function blocked()
+    local function blocked(manual)
         local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
-        return batching or visiting or (manager.fishingPriority and manager.fishingPriority()) or player:GetAttribute("OnFishingIsland") or boss.active or boss.external or
-            (festivalGui and festivalGui.Enabled) or RS:GetAttribute("UPD2Hidden")
+        if batching or visiting or (festivalGui and festivalGui.Enabled) then return "Festival" end
+        if RS:GetAttribute("UPD2Hidden") then return "event unavailable" end
+        if not manual and (boss.active or boss.external) then return "another battle" end
     end
     local function visit(name)
-        if travel or active or blocked() then report.Text="Busy. Finish other activities first." return end
+        if travel or manager.teleportBusy or blocked(true) then report.Text="Travel unavailable right now." return end
         travel=true
+        manager.teleportBusy=true
         local currentBoss=RS:GetAttribute("RagnarokBoss")
         task.spawn(function()
             local ok,err=pcall(function()
                 local function valid()
-                    return alive and not blocked() and RS:GetAttribute("RagnarokBoss")==currentBoss
+                    return alive and not blocked(true) and RS:GetAttribute("RagnarokBoss")==currentBoss
                 end
-                local world=workspace:FindFirstChild("RagnarokWorld")
-                local arena=world and world:FindFirstChild("Colosseum")
-                local models=arena and arena:FindFirstChild("Bosses")
+                report.Text="Travelling to "..name
+                if manager.prepareManualTravel then manager.prepareManualTravel() end
+                if not valid() then return end
                 local function find()
+                    local world=workspace:FindFirstChild("RagnarokWorld")
+                    local arena=world and world:FindFirstChild("Colosseum")
+                    local models=arena and arena:FindFirstChild("Bosses")
                     local model=models and models:FindFirstChild(name)
                     return model and model:FindFirstChild("RagnarokPrompt",true)
                 end
@@ -7731,7 +7754,8 @@ end
                 report.Text="At "..name
             end)
             travel=false
-            if not ok and alive then cooldown[name]=os.clock()+20 report.Text=tostring(err):sub(-100) end
+            manager.teleportBusy=false
+            if not ok and alive then report.Text=tostring(err):sub(-100) end
         end)
     end
     local row=panelRow(worldHost,44)
@@ -7827,9 +7851,10 @@ end
     manager.worldBusy=function() return travel or active~=nil end
     local function fightStep(occupied)
         if active and os.clock()>active.deadline then
-            report.Text="No confirmation for "..active.name
-            if active.trial then autoTrial=false paintTrial() else auto=false end
-            active=nil remember()
+            local delay=active.trial and (ragnarok.TRIAL_COOLDOWN or 30) or (ragnarok.COOLDOWN or 120)
+            cooldown[active.name]=math.max(cooldown[active.name] or 0,os.clock()+delay)
+            report.Text="No confirmation for "..active.name..". Waiting before retry."
+            active=nil
             return
         end
         if active and active.phase=="opening" then
@@ -7845,7 +7870,8 @@ end
             return
         end
         if not (auto or autoTrial) or travel or active or occupied then return end
-        if blocked() then report.Text="Paused for other activities." return end
+        local reason=blocked()
+        if reason then report.Text="Paused: "..reason return end
         local targets,trialNames=lineup()
         local waitFor=math.huge
         for _,name in ipairs(targets) do
