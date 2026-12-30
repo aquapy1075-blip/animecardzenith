@@ -80,6 +80,18 @@ local now=0
 local rs={FightUISync={FireServer=function() end},GetAttribute=function(_,k) return ({RagnarokBoss="White Death",RagnarokBossEnds=1000})[k] end,
 FindFirstChild=function(_,k) return {OnClientEvent=signal(k)} end,StartBattle={FireServer=function(_,n,a,d) starts[#starts+1]=n..d end}}
 local env=setmetatable({os={clock=function() return now end},RS=rs,playerGui={FindFirstChild=function() end},player={GetAttribute=function() end},manager={fishing={}},boss={},workspace={GetServerTimeNow=function() return 10 end},ragnarok={BOSSES={["White Death"]={Minis={"Storm God","Golden Axe"}}}},gui={Destroying=signal("exit")},panelRow=function() end,actions=function() end,button=function(_,title) return {Activated=signal(title)} end,UDim2={new=function() end},report={},table=setmetatable({find=function(t,n) for i,v in ipairs(t) do if v==n then return i end end end},{__index=table})},{__index=_G})
+local trialData,trialWins={},{}
+env.trialThumb={}
+env.trialSwitch={Activated=signal("trial"),SetAttribute=function(_,_,v) env.trialOn=v end}
+env.C={}
+env.UDim2.fromOffset=function() end
+env.decode=function(v) return v or {} end
+local attr=rs.GetAttribute
+rs.GetAttribute=function(self,k)
+    if k=="RagnarokTrials" then return trialData end
+    return attr(self,k)
+end
+env.player.GetAttribute=function(_,k) if k=="RagnarokTrialsDone" then return trialWins end end
 local harness="local function remember() end local function label() end local auto,travel,active=false,false,nil\n"..block("    local tier,mode=","    function manager.update2Step()")
 local step=assert(load(harness..[[
 visit=function() error("Unexpected teleport") end
@@ -112,6 +124,31 @@ callbacks.BattleUpdate({NPCName="Storm God",Phase="ended",Winner="player"})
 step() assert(env.manager.worldBusy(),"next ready world target goes first")
 step() now=4 step() assert(starts[2]=="Golden AxeEasy")
 env.manager.toggleWorld() step() assert(#starts==2)
+callbacks.BattleUpdate({NPCName="Golden Axe",Phase="ended",Winner="player"})
+callbacks.trial()
+assert(env.trialOn and world.exportWorld().autoTrial and not world.worldEnabled())
+world.importWorld(world.exportWorld())
+step() assert(not world.worldBusy())
+trialWins={"Grade 1 Trial"}
+trialData={{Name="Grade 1 Trial"},{Name="Grade 2 Trial",Cleared=true},{Name="Grade 3 Trial",Cleared=false}}
+step() assert(world.worldBusy())
+trialData[3].Cleared=true
+now=6 step() assert(not world.worldBusy() and #starts==2)
+trialData[3].Cleared=false
+step() callbacks.trial() assert(not world.worldBusy())
+callbacks.trial() world.toggleWorld()
+step() now=8 step() assert(starts[3]=="Grade 3 TrialEasy")
+callbacks.BattleUpdate({NPCName="Grade 3 Trial",Phase="ended",Winner="enemy"})
+step() now=10 step() assert(starts[4]=="White DeathEasy")
+callbacks.BattleUpdate({NPCName="White Death",Phase="ended",Winner="player"})
+world.toggleWorld()
+now=37 step() assert(not world.worldBusy())
+now=39 step() assert(world.worldBusy())
+now=41 step() assert(starts[5]=="Grade 3 TrialEasy")
+callbacks.BattleUpdate({NPCName="Grade 3 Trial",Phase="ended",Winner="player"})
+trialWins[2]="Grade 3 Trial"
+now=75 step() assert(not world.worldBusy())
+world.importWorld(nil) assert(not env.trialOn)
 print("Ragnarok scheduling checks passed")
 -- The ranked action must be bound to a confirmed S practice for this booth.
 local qualified,lastMenu,rankButtons={},{},{Kingyo={}}

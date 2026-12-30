@@ -31,7 +31,7 @@ if type(gethui)=="function" then
     if ok and typeof(host)=="Instance" then uiHost=host end
 end
 local old=uiHost:FindFirstChild("SkillTreeBuildUI") or (uiHost~=playerGui and playerGui:FindFirstChild("SkillTreeBuildUI"))
-if old and old:GetAttribute("BuildVersion") == 109 then
+if old and old:GetAttribute("BuildVersion") == 110 then
     old.Enabled = true
     old.DisplayOrder=2147483647
     local window = old:FindFirstChild("Window")
@@ -357,7 +357,7 @@ window = make("Frame", gui, {
     Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.bg, BorderSizePixel = 0,
 })
-gui:SetAttribute("BuildVersion", 109)
+gui:SetAttribute("BuildVersion", 110)
 if STATE and STATE.onCleanup then STATE.onCleanup(function() if gui.Parent then gui:Destroy() end end) end
 gui:SetAttribute("KamioMint", true)
 round(window, 13)
@@ -7638,21 +7638,60 @@ end
     manager.ui.worldHost=worldHost
     panelLabel(worldHost,"Ragnarok")
     local bossStatus=label(64,"Waiting for server event state...",worldHost)
-    local trials=label(64,"Trials: waiting...",worldHost)
+    local trialRow=panelRow(worldHost,40)
+    text(trialRow,"Auto Trial",UDim2.fromOffset(10,0),UDim2.new(1,-75,1,0),13)
+    local trialSwitch=button(trialRow,"",UDim2.new(1,-52,.5,-11),UDim2.fromOffset(42,22))
+    trialSwitch.Name="AutoTrialToggle" round(trialSwitch,14)
+    local trialThumb=make("Frame",trialSwitch,{Name="ToggleThumb",Size=UDim2.fromOffset(16,16),BackgroundColor3=C.panel,BorderSizePixel=0})
+    round(trialThumb,10)
+    local trials=label(48,"Trials: waiting...",worldHost)
     local report=label(48,"Auto Fight is off. Choose a target and difficulty.",worldHost)
     local tier,mode="Easy","Minis + boss"
     local cooldown={}
+    local autoTrial=false
+    local function paintTrial()
+        trialSwitch:SetAttribute("ToggleState",autoTrial)
+        trialSwitch.BackgroundColor3=autoTrial and C.accent or C.line
+        trialThumb.Position=UDim2.fromOffset(autoTrial and 23 or 3,3)
+    end
+    paintTrial()
+    trialSwitch.Activated:Connect(function()
+        autoTrial=not autoTrial
+        if not autoTrial and active and active.trial and active.phase=="opening" then active=nil end
+        paintTrial()
+        remember()
+    end)
+    local function trialList()
+        local done,open={},{}
+        for key,value in pairs(decode(player:GetAttribute("RagnarokTrialsDone"))) do
+            if value then done[type(key)=="number" and value or key]=true end
+        end
+        local total,mine,closed=0,0,0
+        for _,item in ipairs(decode(RS:GetAttribute("RagnarokTrials"))) do
+            if type(item)=="table" and type(item.Name)=="string" and item.Name~="" then
+                total=total+1
+                if done[item.Name] then mine=mine+1
+                elseif item.Cleared then closed=closed+1
+                else table.insert(open,item.Name) end
+            end
+        end
+        return open,total,mine,closed
+    end
     local function lineup()
         local name=RS:GetAttribute("RagnarokBoss")
         local data=ragnarok.BOSSES and ragnarok.BOSSES[name]
-        local targets={}
+        local targets,trialNames={},{}
         if data and (tonumber(RS:GetAttribute("RagnarokBossEnds")) or 0)>workspace:GetServerTimeNow() then
-            if mode~="Boss only" then
+            if autoTrial then
+                targets=trialList()
+                for _,id in ipairs(targets) do trialNames[id]=true end
+            end
+            if auto and mode~="Boss only" then
                 for _,mini in ipairs(data.Minis) do table.insert(targets,mini) end
             end
-            if mode~="Minis only" then table.insert(targets,name) end
+            if auto and mode~="Minis only" then table.insert(targets,name) end
         end
-        return targets
+        return targets,trialNames
     end
     local function blocked()
         local festivalGui=playerGui:FindFirstChild("FestivalGameGui")
@@ -7699,7 +7738,7 @@ end
     local function control(i,title)
         return button(row,title,UDim2.new(i/2,5,0,5),UDim2.new(1/2,-10,0,34))
     end
-    label(38,"Priority: World > Secret > Main > Mini. Teleport is manual.",worldHost)
+    label(38,"Priority: Trial > World > Secret > Main > Mini. Teleport is manual.",worldHost)
     local choose,level=control(0,mode),control(1,tier)
     choose.Name="WorldBossMode"
     level.Name="WorldBossDifficulty"
@@ -7712,7 +7751,7 @@ end
     end
     manager.worldEnabled=function() return auto end
     manager.exportWorld=function()
-        return {enabled=auto,mode=mode,tier=tier}
+        return {enabled=auto,autoTrial=autoTrial,mode=mode,tier=tier}
     end
     manager.importWorld=function(raw)
         raw=type(raw)=="table" and raw or {}
@@ -7720,11 +7759,13 @@ end
         mode=nextMode[raw.mode] and raw.mode or "Minis + boss"
         tier=nextTier[raw.tier] and raw.tier or "Easy"
         auto=raw.enabled==true
+        autoTrial=raw.autoTrial==true
+        paintTrial()
         showWorld()
     end
     manager.toggleWorld=function()
         auto=not auto
-        if not auto and active and active.phase=="opening" then active=nil end
+        if not auto and active and not active.trial and active.phase=="opening" then active=nil end
         showWorld()
     end
     choose.Activated:Connect(function()
@@ -7765,8 +7806,8 @@ end
     listen("NPCCooldown",function(name,seconds)
         if type(name)=="string" and tonumber(seconds) then cooldown[name]=os.clock()+tonumber(seconds) end
     end)
-    local function openRemote(name)
-        active={name=name,phase="opening",startAt=os.clock()+1.5,deadline=os.clock()+8}
+    local function openRemote(name,trial)
+        active={name=name,trial=trial,phase="opening",startAt=os.clock()+1.5,deadline=os.clock()+8}
         report.Text="Remote sync / "..name
         RS.FightUISync:FireServer(name)
     end
@@ -7774,7 +7815,8 @@ end
         if not active or type(packet)~="table" or packet.NPCName~=active.name then return end
         if packet.Phase=="ended" or packet.Phase=="error" then
             local name=active.name
-            cooldown[name]=math.max(cooldown[name] or 0,os.clock()+(packet.Winner=="player" and (ragnarok.COOLDOWN or 120) or 15))
+            local delay=active.trial and (ragnarok.TRIAL_COOLDOWN or 30) or (packet.Winner=="player" and (ragnarok.COOLDOWN or 120) or 15)
+            cooldown[name]=math.max(cooldown[name] or 0,os.clock()+delay)
             report.Text=name.." / "..tostring(packet.Message or packet.Winner or packet.Phase)
             active=nil
         else
@@ -7785,30 +7827,33 @@ end
     manager.worldBusy=function() return travel or active~=nil end
     local function fightStep(occupied)
         if active and os.clock()>active.deadline then
-            report.Text="No confirmation for "..active.name..". Auto Fight stopped."
-            auto=false active=nil remember()
+            report.Text="No confirmation for "..active.name
+            if active.trial then autoTrial=false paintTrial() else auto=false end
+            active=nil remember()
+            return
         end
         if active and active.phase=="opening" then
             local name=active.name
-            if not auto or occupied or blocked() or not table.find(lineup(),name) or (cooldown[name] or 0)>os.clock() then
+            if occupied or blocked() or not table.find(lineup(),name) or (cooldown[name] or 0)>os.clock() then
                 active=nil
             elseif os.clock()>=active.startAt then
                 active.phase="starting" active.deadline=os.clock()+10
-                report.Text="Starting remotely / "..name.." / "..tier
-                RS.StartBattle:FireServer(name,true,tier)
+                local difficulty=active.trial and "Easy" or tier
+                report.Text="Starting / "..name
+                RS.StartBattle:FireServer(name,true,difficulty)
             end
             return
         end
-        if not auto or travel or active or occupied then return end
+        if not (auto or autoTrial) or travel or active or occupied then return end
         if blocked() then report.Text="Paused for other activities." return end
-        local targets=lineup()
+        local targets,trialNames=lineup()
         local waitFor=math.huge
         for _,name in ipairs(targets) do
             local left=(cooldown[name] or 0)-os.clock()
-            if left<=0 then openRemote(name) return end
+            if left<=0 then openRemote(name,trialNames[name]) return end
             waitFor=math.min(waitFor,left)
         end
-        report.Text=#targets==0 and "Waiting for Ragnarok." or ("Cooldown: "..math.ceil(waitFor).."s")
+        report.Text=#targets==0 and (autoTrial and "Waiting for open trials." or "Waiting for Ragnarok.") or ("Cooldown: "..math.ceil(waitFor).."s")
     end
     manager.worldStep=fightStep
     function manager.update2Step()
@@ -7837,13 +7882,10 @@ end
         local damage=tonumber(RS:GetAttribute("RagnarokBarDamage")) or 0
         local minis=detail and type(detail.Minis)=="table" and table.concat(detail.Minis,", ") or "Waiting for boss"
         bossStatus.Text=(type(current)=="string" and current~="" and (current.." | Ends in "..timeLeft(RS:GetAttribute("RagnarokBossEnds"))) or ("Next: "..tostring(RS:GetAttribute("RagnarokNextBoss") or "?").." in "..timeLeft(RS:GetAttribute("RagnarokNextAt")))).."\nLuck bar: "..string.format("%.1f%%",math.clamp(damage/math.max(1,bar)*100,0,100)).." | Minis: "..minis
-        local cleared={}
-        for key,value in pairs(decode(player:GetAttribute("RagnarokTrialsDone"))) do cleared[type(key)=="number" and value or key]=value end
-        local lines={}
-        for _,item in ipairs(decode(RS:GetAttribute("RagnarokTrials"))) do
-            if type(item)=="table" then lines[#lines+1]=tostring(item.Name or item.Spot or "Trial").." G"..tostring(item.Grade or "?")..(cleared[item.Name] and " [cleared]" or " [open]") end
-        end
-        trials.Text=#lines>0 and table.concat(lines," | ") or "No active trials. Watch for the boss at 50% and 25% HP."
+        local open,total,mine,closed=trialList()
+        trials.Text=total==0 and "No active trials. Watch for 50% and 25% HP." or
+            ("Trials: %d open / %d won by you / %d cleared by others"):format(#open,mine,closed)..
+            (#open>0 and ("\nOpen: "..table.concat(open,", "):gsub("Grade ","G"):gsub(" Trial","")) or "")
         if not busy then
             if options.autoOmikuji and active and os.clock()>=nextDraw then
                 -- Refresh eligibility on the server before every automatic free draw.
